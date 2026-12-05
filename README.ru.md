@@ -1,4 +1,4 @@
-**Русский** | [English](README.md)
+**Русский** | [English](README.md) | [中文](README.zh-CN.md)
 
 # InputProbe
 
@@ -24,7 +24,7 @@
 | [![Вкладка Mouse Delivery с пошаговой инструкцией](docs/screenshots/mouse-delivery.png)](docs/screenshots/mouse-delivery.png) | [![Вкладка Mouse Sensor, тест True DPI с инструкцией](docs/screenshots/mouse-sensor.png)](docs/screenshots/mouse-sensor.png) |
 
 <details>
-<summary>Вкладка Controller</summary>
+<summary>Вкладка Controller (тёмная тема)</summary>
 
 ![Вкладка Controller с живым видом стиков и курков](docs/screenshots/controller.png)
 
@@ -45,7 +45,7 @@
 
 На каждой вкладке есть раскрывающаяся пошаговая инструкция и расшифровка всех показателей. Названия тестов и показателей — на английском (как в обзорах и на форумах), объяснения — на выбранном языке.
 
-Результат любого теста сохраняется в JSON (для Mouse Delivery — ещё и CSV со всеми интервалами) или копируется **отчётом в Markdown** для форума или Discord. График Mouse Delivery приближается и дополнен гистограммой. Интерфейс на русском и английском, светлая и **тёмная тема**.
+Результат любого теста сохраняется в JSON (для Mouse Delivery — ещё и CSV со всеми интервалами) или копируется **отчётом в Markdown** для форума или Discord. График Mouse Delivery приближается и дополнен гистограммой. Интерфейс на **русском, английском и китайском (упрощённом)**, светлая и **тёмная тема**, боковое меню, плитки показателей и кольцо оценки.
 
 ## Принципы
 
@@ -70,7 +70,7 @@
 
 - Время меряется на стороне ПК (когда отчёт пришёл в Windows), а не внутри устройства, и это не задержка «клик → экран».
 - Тесты сенсора зависят от руки и упоров: ±1–2 % — нормальная точность.
-- Положение стиков читается через XInput; у геймпадов, которые видны только как HID (например, DualSense без Steam), доступен только тайминг.
+- Положение стиков читается через XInput, а у геймпадов без XInput (DualSense, Switch Pro) — из HID-отчётов; сопоставление осей HID — best effort и показывается на экране.
 - Пороги для стиков и курков — предварительные.
 
 ## Релизы
@@ -94,7 +94,7 @@ dotnet publish src\InputProbe.App -c Release -r win-x64 --self-contained false -
 ## Структура
 
 ```
-src/InputProbe.Core    захват (Raw Input, XInput), анализ, экспорт, тексты и справка RU/EN
+src/InputProbe.Core    захват (Raw Input, XInput, HID), анализ, история, экспорт, тексты и справка RU/EN/ZH
 src/InputProbe.App     интерфейс WinForms
 tests/InputProbe.Tests тесты анализа и разбора Raw Input на синтетических данных
 ```

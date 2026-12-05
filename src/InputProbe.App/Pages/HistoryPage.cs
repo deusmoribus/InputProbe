@@ -23,7 +23,7 @@ public sealed class HistoryPage : PageBase
 
     public HistoryPage(AppServices s) : base(s)
     {
-        _compare = UiKit.Button("", (_, _) => ShowSelection());
+        _compare = UiKit.Primary("", (_, _) => ShowSelection());
         _report = UiKit.Button("", (_, _) => Report());
         _delete = UiKit.Button("", (_, _) => DeleteSelected());
         _clear = UiKit.Button("", (_, _) => ClearAll());
@@ -37,12 +37,10 @@ public sealed class HistoryPage : PageBase
         _table.Dock = DockStyle.Top;
         _table.Height = 300;
 
-        Controls.Add(_table);
-        Controls.Add(UiKit.Row(_summary));
-        Controls.Add(_runs);
-        Controls.Add(UiKit.Row(_status));
-        Controls.Add(_help);
-        Controls.Add(UiKit.Row(_enabled, _compare, _report, _delete, _clear, _folder));
+        Stack(
+            Card(UiKit.Row(_enabled), UiKit.Row(_compare, _report, _delete, _clear, _folder), _help),
+            Card(UiKit.Row(_status), _runs),
+            Card(UiKit.Row(_summary), _table));
 
         S.HistoryChanged += Reload;
         ApplyLanguage();

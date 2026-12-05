@@ -2,6 +2,7 @@ using InputProbe.App.Ui;
 using InputProbe.Core.Analysis;
 using InputProbe.Core.Capture;
 using InputProbe.Core.Export;
+using InputProbe.Core.History;
 using InputProbe.Core.Localization;
 
 namespace InputProbe.App.Pages;
@@ -19,10 +20,11 @@ public sealed class SensorPage : PageBase
     private readonly HelpPanel _howto = new("help.dpi.sum", "help.dpi.body");
     private readonly Label _status = UiKit.Text("", UiKit.Medium);
     private readonly Label _headline = UiKit.Text("", UiKit.Big);
-    private readonly NotesView _notes = new() { Height = 110, Dock = DockStyle.Top };
+    private readonly NotesView _notes = new() { Height = 0, Dock = DockStyle.Top };
+    private readonly TileGrid _tiles = new();
     private readonly SplitContainer _split = new() { Dock = DockStyle.Top, Height = 300, SplitterDistance = 520 };
     private readonly PathChart _paths = new() { Dock = DockStyle.Fill };
-    private readonly ListView _strokes = UiKit.Table(("sn.col.n", 40), ("sn.col.counts", 90), ("sn.col.value", 120), ("sn.col.angle", 70), ("sn.col.time", 80));
+    private readonly ListView _strokes = UiKit.Table(("sn.col.n", 64), ("sn.col.counts", 90), ("sn.col.value", 120), ("sn.col.angle", 70), ("sn.col.time", 80));
 
     private RecState _state;
     private IntPtr _recDevice;
@@ -36,21 +38,20 @@ public sealed class SensorPage : PageBase
 
     public SensorPage(AppServices s) : base(s)
     {
-        _start = UiKit.Button("", (_, _) => StartStop(keyboard: false));
+        _start = UiKit.Primary("", (_, _) => StartStop(keyboard: false));
         _save = UiKit.Button("", (_, _) => Save());
         _report = ReportButton(() => CopyReport(Current(), _status));
         _strokes.Dock = DockStyle.Fill;
         _split.Panel1.Controls.Add(_paths);
         _split.Panel2.Controls.Add(_strokes);
+        _split.FixedPanel = FixedPanel.Panel2; // the table keeps its width, the path view takes the rest
+        _split.SizeChanged += (_, _) => { if (_split.Width > 600) _split.SplitterDistance = _split.Width - 430; };
         _mode.SelectedIndexChanged += (_, _) => { ShowHelp(); _lDistance.Visible = _distance.Visible = CurrentMode != Mode.Track; };
 
-        Controls.Add(_split);
-        Controls.Add(_notes);
-        Controls.Add(UiKit.Row(_headline));
-        Controls.Add(UiKit.Row(_status));
-        Controls.Add(_howto);
-        Controls.Add(UiKit.Row(_lDistance, _distance, _lClaimed, _claimed));
-        Controls.Add(UiKit.Row(_lDevice, _device, _lMode, _mode, _start, _save, _report));
+        Stack(
+            Card(UiKit.Row(_lDevice, _device, _lMode, _mode), UiKit.Row(_lDistance, _distance, _lClaimed, _claimed), UiKit.Row(_start, _save, _report), _howto),
+            Card(UiKit.Row(_status), UiKit.Row(_headline), _tiles, _notes),
+            Card(_split));
 
         S.DevicesChanged += () => FillDevices(_device, d => d.Kind == InputKind.Mouse);
         ApplyLanguage();
@@ -185,7 +186,8 @@ public sealed class SensorPage : PageBase
     private void Render()
     {
         _strokes.Items.Clear();
-        if (_result == null) { _headline.Text = ""; _notes.Clear(); return; }
+        if (_result == null) { _headline.Text = ""; _notes.Clear(); _tiles.Show(Array.Empty<Metric>()); return; }
+        _tiles.Show(Summary.For(_result), m => m.Name == "Tracking losses" && m.Value > 0 ? UiKit.Bad : null);
         double cpi = (double)_claimed.Value > 0 ? (double)_claimed.Value : _lastCpi;
         double toMs = cpi > 0 ? 0.0254 / cpi : 0;
         switch (_result)

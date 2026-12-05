@@ -48,7 +48,7 @@ jobs:
         run: |
           $tag = $env:TAG
           New-Item -ItemType Directory -Force dist, zipdir | Out-Null
-          Copy-Item out/full/InputProbe.exe, LICENSE, README.md, README.ru.md -Destination zipdir
+          Copy-Item out/full/InputProbe.exe, LICENSE, README.md, README.ru.md, README.zh-CN.md -Destination zipdir
           @(
             "InputProbe $tag"
             "commit=$env:GITHUB_SHA"

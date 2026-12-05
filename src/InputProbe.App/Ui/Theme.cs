@@ -68,6 +68,9 @@ public static class Theme
     {
         switch (c)
         {
+            case ModernButton mb:
+                mb.Invalidate(); // paints itself from the theme
+                break;
             case Button b:
                 b.FlatStyle = IsDark ? FlatStyle.Flat : FlatStyle.Standard;
                 b.UseVisualStyleBackColor = !IsDark;

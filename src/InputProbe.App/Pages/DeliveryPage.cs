@@ -2,6 +2,7 @@ using InputProbe.App.Ui;
 using InputProbe.Core.Analysis;
 using InputProbe.Core.Capture;
 using InputProbe.Core.Export;
+using InputProbe.Core.History;
 using InputProbe.Core.Localization;
 
 namespace InputProbe.App.Pages;
@@ -15,12 +16,11 @@ public sealed class DeliveryPage : PageBase
     private readonly Label _live = UiKit.Text("", UiKit.Bold, UiKit.Accent);
     private readonly HelpPanel _howto = new("help.delivery.sum", "help.delivery.body");
     private readonly Label _status = UiKit.Text("", UiKit.Medium);
-    private readonly Label _score = UiKit.Text("", UiKit.Big);
-    private readonly Label _rate = UiKit.Text("", UiKit.Medium);
-    private readonly Label _metrics = UiKit.Wrap("", UiKit.Base, UiKit.Muted);
-    private readonly NotesView _notes = new() { Height = 120, Dock = DockStyle.Top };
+    private readonly NotesView _notes = new() { Height = 0, Dock = DockStyle.Top };
     private readonly Label _chartCaption = UiKit.Wrap();
-    private readonly IntervalChart _chart = new() { Height = 260, Dock = DockStyle.Top };
+    private readonly IntervalChart _chart = new() { Height = 280, Dock = DockStyle.Top };
+    private readonly ScoreRing _ring = new();
+    private readonly TileGrid _tiles = new();
     private readonly Label _histCaption = UiKit.Wrap();
     private readonly HistogramChart _hist = new() { Height = 170, Dock = DockStyle.Top };
 
@@ -35,23 +35,24 @@ public sealed class DeliveryPage : PageBase
 
     public DeliveryPage(AppServices s) : base(s)
     {
-        _start = UiKit.Button("", (_, _) => StartStop());
+        _start = UiKit.Primary("", (_, _) => StartStop());
         _save = UiKit.Button("", (_, _) => Save());
         _save.Enabled = false;
         _report = ReportButton(() => CopyReport(Current(), _status));
 
         // Docked top-to-bottom: add in reverse order.
-        Controls.Add(_hist);
-        Controls.Add(UiKit.Row(_histCaption));
-        Controls.Add(_chart);
-        Controls.Add(UiKit.Row(_chartCaption));
-        Controls.Add(_notes);
-        Controls.Add(UiKit.Row(_metrics));
-        Controls.Add(UiKit.Row(_rate));
-        Controls.Add(UiKit.Row(_score));
-        Controls.Add(UiKit.Row(_status));
-        Controls.Add(_howto);
-        Controls.Add(UiKit.Row(_lDevice, _device, _lDuration, _duration, _lTarget, _target, _start, _save, _report, _live));
+        // Result: the score ring on the left, the numbers as tiles on the right.
+        var result = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, RowCount = 1, Dock = DockStyle.Top };
+        result.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        result.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        _tiles.Dock = DockStyle.Fill;
+        result.Controls.Add(_ring, 0, 0);
+        result.Controls.Add(_tiles, 1, 0);
+
+        Stack(
+            Card(UiKit.Row(_lDevice, _device, _lDuration, _duration, _lTarget, _target), UiKit.Row(_start, _save, _report, _live), _howto),
+            Card(UiKit.Row(_status), result, _notes),
+            Card(UiKit.Row(_chartCaption), _chart, UiKit.Row(_histCaption), _hist));
 
         S.DevicesChanged += () => FillDevices(_device, d => d.Kind == InputKind.Mouse);
         ApplyLanguage();
@@ -160,13 +161,25 @@ public sealed class DeliveryPage : PageBase
     private void Render()
     {
         var r = _result;
-        if (r == null) { _score.Text = ""; _rate.Text = ""; _metrics.Text = ""; _notes.Clear(); _chart.SetData(null); _hist.SetData(null); return; }
+        if (r == null)
+        {
+            _ring.Set(null);
+            _tiles.Show(Array.Empty<Metric>());
+            _notes.Clear();
+            _chart.SetData(null);
+            _hist.SetData(null);
+            return;
+        }
         bool invalid = r.Status == DeliveryStatus.Invalid;
-        _score.Text = invalid ? L.T("dl.score.invalid") : L.F("dl.score", r.Score);
-        _score.ForeColor = invalid ? UiKit.Muted : r.Status == DeliveryStatus.Limited ? UiKit.Warn : UiKit.ForScore(r.Score);
-        _rate.Text = L.F("dl.rate", r.NominalHz, L.T(r.NominalFromUser ? "dl.rate.user" : "dl.rate.detected"), r.AverageHz, r.DeliveredPct);
-        _metrics.Text = L.F("dl.metrics", r.MedianUs, r.IqrUs, r.P01Us, r.P99Us, r.P999Us, r.MaxUs,
-            r.Gaps, r.MissedSlots, r.SlowGaps, r.BatchedPct, r.LongestGapUs / 1000, r.LongestGapAtS);
+        _ring.Set(invalid ? null : r.Score);
+        // Every headline number except the score (shown in the ring); problems are coloured.
+        _tiles.Show(Summary.For(r).Where(m => m.Name != "Delivery score"), m => m.Name switch
+        {
+            "Missed slots" when m.Value > 0 => UiKit.Warn,
+            "Delivered slots" when m.Value < 99.5 => UiKit.Warn,
+            "Batched" when m.Value > 5 => UiKit.Warn,
+            _ => null,
+        });
         _notes.Show(r.Notes, r.StatusKey == null ? null : L.T(r.StatusKey), invalid ? NoteLevel.Problem : NoteLevel.Warning);
         _chart.SetData(invalid ? null : r);
         _hist.SetData(invalid ? null : r);

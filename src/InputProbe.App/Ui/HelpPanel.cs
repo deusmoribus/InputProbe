@@ -19,7 +19,8 @@ public sealed class HelpPanel : Panel
     };
     private readonly Panel _bodyBox = new() { Dock = DockStyle.Top, Padding = new Padding(10, 6, 10, 6), BackColor = Theme.P.HelpBack };
     private string _summaryKey = "", _bodyKey = "";
-    private static bool _expandedDefault = true;
+    /// <summary>Whether guides start expanded; remembered in the settings (the first start shows them).</summary>
+    public static bool ExpandedDefault { get; set; } = true;
     private bool _expanded;
 
     public HelpPanel(string summaryKey, string bodyKey)
@@ -29,14 +30,14 @@ public sealed class HelpPanel : Panel
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
         _bodyBox.Controls.Add(_body);
         _bodyBox.Height = 320;
-        _toggle.LinkClicked += (_, _) => { Expanded = !Expanded; };
+        _toggle.LinkClicked += (_, _) => { Expanded = !Expanded; ExpandedDefault = Expanded; AppServices.SaveSettings(); };
         _body.ContentsResized += (_, e) => FitHeight(e.NewRectangle.Height);
 
         Controls.Add(_bodyBox);
         Controls.Add(UiKit.Row(_toggle));
         Controls.Add(UiKit.Row(_summary));
         SetKeys(summaryKey, bodyKey);
-        Expanded = _expandedDefault;
+        Expanded = ExpandedDefault;
     }
 
     [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
@@ -48,7 +49,6 @@ public sealed class HelpPanel : Panel
         {
             _expanded = value;
             _bodyBox.Visible = value;
-            _expandedDefault = value;
             _toggle.Text = L.T(value ? "help.hide" : "help.show");
         }
     }

@@ -2,6 +2,7 @@ using InputProbe.App.Ui;
 using InputProbe.Core.Analysis;
 using InputProbe.Core.Capture;
 using InputProbe.Core.Export;
+using InputProbe.Core.History;
 using InputProbe.Core.Localization;
 
 namespace InputProbe.App.Pages;
@@ -23,8 +24,9 @@ public sealed class GamepadPage : PageBase
     private readonly PadView _pad = new() { Dock = DockStyle.Top, Height = 230 };
     private readonly Label _headline = UiKit.Text("", UiKit.Big);
     private readonly Label _detail = UiKit.Wrap("", UiKit.Base, UiKit.Muted);
-    private readonly NotesView _notes = new() { Height = 120, Dock = DockStyle.Top };
+    private readonly NotesView _notes = new() { Height = 0, Dock = DockStyle.Top };
     private readonly IntervalChart _chart = new() { Height = 220, Dock = DockStyle.Top };
+    private readonly TileGrid _tiles = new();
 
     private RecState _state;
     private Test _test;
@@ -45,21 +47,16 @@ public sealed class GamepadPage : PageBase
 
     public GamepadPage(AppServices s) : base(s)
     {
-        _bDelivery = UiKit.Button("", (_, _) => Start(Test.Delivery));
-        _bIdle = UiKit.Button("", (_, _) => Start(Test.Idle));
-        _bRange = UiKit.Button("", (_, _) => Start(Test.Range));
+        _bDelivery = UiKit.Primary("", (_, _) => Start(Test.Delivery));
+        _bIdle = UiKit.Primary("", (_, _) => Start(Test.Idle));
+        _bRange = UiKit.Primary("", (_, _) => Start(Test.Range));
         _save = UiKit.Button("", (_, _) => Save());
         _report = ReportButton(() => CopyReport(CurrentRun(), _status));
 
-        Controls.Add(_chart);
-        Controls.Add(_notes);
-        Controls.Add(UiKit.Row(_detail));
-        Controls.Add(UiKit.Row(_headline));
-        Controls.Add(_pad);
-        Controls.Add(UiKit.Row(_status));
-        Controls.Add(_howto);
-        Controls.Add(UiKit.Row(_bDelivery, _bIdle, _bRange, _save, _report));
-        Controls.Add(UiKit.Row(_lSource, _source));
+        Stack(
+            Card(UiKit.Row(_lSource, _source), UiKit.Row(_bDelivery, _bIdle, _bRange, _save, _report), _howto),
+            Card(UiKit.Row(_status), _pad, UiKit.Row(_headline), _tiles, UiKit.Row(_detail), _notes),
+            Card(_chart));
 
         S.DevicesChanged += FillSources;
         _source.SelectedIndexChanged += (_, _) => { _hasHidState = false; if (_state == RecState.Idle && _result == null) Render(); };
@@ -259,6 +256,8 @@ public sealed class GamepadPage : PageBase
     private void Render()
     {
         _chart.SetData(null);
+        _tiles.Show(_result == null ? Array.Empty<Metric>() : Summary.For(_result), m =>
+            m.Name is "Missed slots" or "Ghost presses" && m.Value > 0 ? UiKit.Warn : null);
         switch (_result)
         {
             case DeliveryResult d:

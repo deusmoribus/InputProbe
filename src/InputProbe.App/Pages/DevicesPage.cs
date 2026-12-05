@@ -27,14 +27,10 @@ public sealed class DevicesPage : PageBase
         _table.Height = 320;
         _table.ShowItemToolTips = true;
 
-        Controls.Add(_usbTree);
-        Controls.Add(UiKit.Row(_usbPaths));
-        Controls.Add(UiKit.Row(_usbTitle));
-        Controls.Add(_table);
-        Controls.Add(_hint);
-        Controls.Add(UiKit.Row(_refresh));
-        Controls.Add(UiKit.Row(_system));
-        Controls.Add(UiKit.Row(_promise));
+        Stack(
+            Card(UiKit.Row(_promise), UiKit.Row(_system), UiKit.Row(_refresh), _hint),
+            Card(_table),
+            Card(UiKit.Row(_usbTitle), UiKit.Row(_usbPaths), _usbTree));
 
         S.DevicesChanged += Fill;
         ApplyLanguage();

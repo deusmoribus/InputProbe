@@ -3,7 +3,7 @@ using InputProbe.Core.Analysis;
 
 namespace InputProbe.Core.Localization;
 
-public enum Lang { Ru, En }
+public enum Lang { Ru, En, Zh }
 
 /// <summary>
 /// All user-visible text, in Russian and English. Analysis results carry keys; the UI formats them.
@@ -12,9 +12,19 @@ public enum Lang { Ru, En }
 /// </summary>
 public static partial class L
 {
-    public static Lang Current { get; set; } = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ru" ? Lang.Ru : Lang.En;
+    public static Lang Current { get; set; } = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName switch
+    {
+        "ru" => Lang.Ru,
+        "zh" => Lang.Zh,
+        _ => Lang.En,
+    };
 
-    public static CultureInfo Culture => Current == Lang.Ru ? CultureInfo.GetCultureInfo("ru-RU") : CultureInfo.GetCultureInfo("en-US");
+    public static CultureInfo Culture => CultureInfo.GetCultureInfo(Current switch
+    {
+        Lang.Ru => "ru-RU",
+        Lang.Zh => "zh-CN",
+        _ => "en-US",
+    });
 
     public static event Action? Changed;
 
@@ -27,9 +37,14 @@ public static partial class L
 
     public static string T(string key)
     {
-        if (Table.TryGetValue(key, out var v) || Help.TryGetValue(key, out v) || More.TryGetValue(key, out v)) return Current == Lang.Ru ? v.Ru : v.En;
+        if (Current == Lang.Zh && (Zh.TryGetValue(key, out var zh) || ZhHelp.TryGetValue(key, out zh))) return zh;
+        if (Table.TryGetValue(key, out var v) || Help.TryGetValue(key, out v) || More.TryGetValue(key, out v))
+            return Current == Lang.Ru ? v.Ru : v.En; // Chinese falls back to English if a text is missing
         return "[" + key + "]";
     }
+
+    /// <summary>The Simplified Chinese texts (for tests: every key must have one, with the same placeholders).</summary>
+    public static IReadOnlyDictionary<string, string> Chinese => Zh.Concat(ZhHelp).ToDictionary(kv => kv.Key, kv => kv.Value);
 
     public static string F(string key, params object[] args)
     {

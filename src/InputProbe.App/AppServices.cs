@@ -97,7 +97,7 @@ public sealed class AppServices : IDisposable
     // ---------- settings: the only file InputProbe writes on its own ----------
     private static string SettingsPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "InputProbe", "settings.json");
 
-    private sealed record Settings(string Lang, bool? History = null, string? Theme = null);
+    private sealed record Settings(string Lang, bool? History = null, string? Theme = null, bool? Guides = null);
 
     public static void LoadSettings()
     {
@@ -108,6 +108,7 @@ public sealed class AppServices : IDisposable
             var s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(SettingsPath));
             if (s != null && Enum.TryParse<Lang>(s.Lang, out var lang)) L.Current = lang;
             if (s?.History is bool h) HistoryEnabled = h;
+            if (s?.Guides is bool g) HelpPanel.ExpandedDefault = g;
             if (s?.Theme != null && Enum.TryParse<ThemeMode>(s.Theme, out var t)) Theme.Set(t);
         }
         catch { /* defaults */ }
@@ -118,7 +119,7 @@ public sealed class AppServices : IDisposable
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
-            File.WriteAllText(SettingsPath, JsonSerializer.Serialize(new Settings(L.Current.ToString(), HistoryEnabled, Theme.Mode.ToString())));
+            File.WriteAllText(SettingsPath, JsonSerializer.Serialize(new Settings(L.Current.ToString(), HistoryEnabled, Theme.Mode.ToString(), HelpPanel.ExpandedDefault)));
         }
         catch { /* not important */ }
     }

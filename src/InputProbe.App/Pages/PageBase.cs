@@ -15,9 +15,9 @@ public abstract class PageBase : UserControl
         S = services;
         Dock = DockStyle.Fill;
         Font = UiKit.Base;
-        Padding = new Padding(10);
+        Padding = new Padding(18, 16, 18, 16);
         AutoScroll = true;
-        BackColor = SystemColors.Window;
+        BackColor = Theme.P.Surface;
     }
 
     public abstract string TitleKey { get; }
@@ -46,6 +46,22 @@ public abstract class PageBase : UserControl
         var b = UiKit.Button("", (_, _) => click());
         return b;
     }
+
+    /// <summary>Lays out sections top to bottom with a gap between them.</summary>
+    protected void Stack(params Control[] topToBottom)
+    {
+        for (int i = topToBottom.Length - 1; i >= 0; i--)
+        {
+            topToBottom[i].Dock = DockStyle.Top;
+            Controls.Add(topToBottom[i]);
+            if (i > 0) Controls.Add(new Spacer());
+        }
+    }
+
+    protected static Card Card(params Control[] children) => new Card().With(children);
+
+    /// <summary>Keeps the scroll position when a control gets focus (WinForms would jump to it).</summary>
+    protected override Point ScrollToControl(Control activeControl) => AutoScrollPosition;
 
     protected long Now => Stopwatch.GetTimestamp();
     protected double Seconds(long ticks) => ticks / (double)S.Freq;

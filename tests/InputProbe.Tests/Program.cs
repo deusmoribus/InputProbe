@@ -1,4 +1,4 @@
-using System.Buffers.Binary;
+﻿using System.Buffers.Binary;
 using System.Reflection;
 using InputProbe.Core.Analysis;
 using InputProbe.Core.Capture;
@@ -18,6 +18,13 @@ if (args.Length > 0 && args[0] == "capture-smoke")
     foreach (var g in all.GroupBy(e => (e.Kind, e.Device)))
         Console.WriteLine($"{g.Key.Kind} device=0x{g.Key.Device.ToInt64():X}: {g.Count()} events, motion {g.Count(e => e.HasMotion)}, batched {g.Count(e => e.Batched)}");
     Console.WriteLine("total " + all.Count);
+    return 0;
+}
+
+// "dump-en FILE": writes every English text (key, tab, text with \n escaped) for translators.
+if (args.Length > 1 && args[0] == "dump-en")
+{
+    File.WriteAllLines(args[1], L.All.OrderBy(kv => kv.Key).Select(kv => kv.Key + "\t" + kv.Value.En.Replace("\r", "").Replace("\n", "\\n")));
     return 0;
 }
 
@@ -537,10 +544,44 @@ public static class Tests
         Assert.True(bins[20] + bins[19] > 2900 && bins[40] + bins[39] >= 25, "1T peak and 2T gaps");
     }
 
+    public static void Chinese_EveryTextTranslatedWithSamePlaceholders()
+    {
+        var zh = L.Chinese;
+        var rx = new System.Text.RegularExpressions.Regex(@"\{\d+(:[^}]*)?\}");
+        var missing = new List<string>();
+        var mismatched = new List<string>();
+        foreach (var (key, v) in L.All)
+        {
+            if (!zh.TryGetValue(key, out var z) || string.IsNullOrWhiteSpace(z)) { missing.Add(key); continue; }
+            var pe = rx.Matches(v.En).Select(m => m.Value).OrderBy(x => x).ToList();
+            var pz = rx.Matches(z).Select(m => m.Value).OrderBy(x => x).ToList();
+            if (!pe.SequenceEqual(pz)) mismatched.Add($"{key}: [{string.Join(",", pe)}] vs [{string.Join(",", pz)}]");
+        }
+        Assert.True(missing.Count == 0, "no Chinese for: " + string.Join(", ", missing.Take(10)));
+        Assert.True(mismatched.Count == 0, "placeholders differ: " + string.Join("; ", mismatched.Take(5)));
+        Assert.True(zh.Keys.All(k => L.All.Any(kv => kv.Key == k)), "Chinese has keys that do not exist");
+    }
+
+    public static void Chinese_HelpKeepsMarkupAndStepCount()
+    {
+        foreach (var page in new[] { "delivery", "dpi", "accel", "track", "clicks", "keyboard", "pad", "devices", "history", "system" })
+        {
+            L.Current = Lang.En; string en = L.T($"help.{page}.body");
+            L.Current = Lang.Zh; string zh = L.T($"help.{page}.body");
+            int Count(string t, Func<string, bool> f) => t.Split('\n').Select(l => l.TrimEnd('\r')).Count(f);
+            Assert.True(Count(en, l => l.StartsWith("## ")) == Count(zh, l => l.StartsWith("## ")), $"{page}: headings");
+            Assert.True(Count(en, l => l.StartsWith("• ")) == Count(zh, l => l.StartsWith("• ")), $"{page}: terms");
+            foreach (var t in new[] { en, zh })
+                Assert.True(t.Split('\n').Where(l => l.StartsWith("• ")).All(l => l.Contains(" — ")), $"{page}: every term needs \" — \" so it is shown bold");
+            Assert.True(Count(en, l => l.Length > 2 && char.IsDigit(l[0]) && l[1] == '.') == Count(zh, l => l.Length > 2 && char.IsDigit(l[0]) && l[1] == '.'), $"{page}: steps");
+        }
+        L.Current = Lang.En;
+    }
+
     public static void Help_EveryPageHasGuideAndGlossary()
     {
         foreach (var page in new[] { "delivery", "dpi", "accel", "track", "clicks", "keyboard", "pad", "devices", "history", "system" })
-            foreach (var lang in new[] { Lang.Ru, Lang.En })
+            foreach (var lang in new[] { Lang.Ru, Lang.En, Lang.Zh })
             {
                 L.Current = lang;
                 string sum = L.T($"help.{page}.sum"), body = L.T($"help.{page}.body");
@@ -562,7 +603,7 @@ public static class Tests
         notes.AddRange(GamepadAnalyzer.Idle(new List<PadState>()).Notes);
         notes.AddRange(GamepadAnalyzer.Range(new List<PadState>()).Notes);
         notes.AddRange(KeyboardAnalyzer.Analyze(new List<(SwitchEvent, bool)>(), F).Notes);
-        foreach (var lang in new[] { Lang.Ru, Lang.En })
+        foreach (var lang in new[] { Lang.Ru, Lang.En, Lang.Zh })
         {
             L.Current = lang;
             foreach (var n in notes)

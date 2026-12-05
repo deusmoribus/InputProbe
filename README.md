@@ -1,4 +1,4 @@
-[Русский](README.ru.md) | **English**
+[Русский](README.ru.md) | **English** | [中文](README.zh-CN.md)
 
 # InputProbe
 
@@ -22,7 +22,7 @@ Open-source input device tester for Windows: mouse, keyboard, controller.
 | [![Mouse Delivery tab with the step-by-step guide](docs/screenshots/mouse-delivery.png)](docs/screenshots/mouse-delivery.png) | [![Mouse Sensor tab, True DPI test with its guide](docs/screenshots/mouse-sensor.png)](docs/screenshots/mouse-sensor.png) |
 
 <details>
-<summary>Controller tab</summary>
+<summary>Controller tab (dark theme)</summary>
 
 ![Controller tab with the live stick and trigger view](docs/screenshots/controller.png)
 
@@ -43,7 +43,7 @@ Open-source input device tester for Windows: mouse, keyboard, controller.
 
 Every tab has an expandable step-by-step guide and an explanation of every number. Test and measurement names are in English (as in reviews and forums); explanations follow the interface language.
 
-Every result can be saved as JSON (Mouse Delivery also as CSV with every interval) or copied as a **Markdown report** for a forum or Discord. The Mouse Delivery chart zooms and has a histogram. English and Russian interface, light and **dark theme**.
+Every result can be saved as JSON (Mouse Delivery also as CSV with every interval) or copied as a **Markdown report** for a forum or Discord. The Mouse Delivery chart zooms and has a histogram. Interface in **English, Russian and Chinese (Simplified)**, light and **dark theme**, with a sidebar, result tiles and a score ring.
 
 ## Principles
 
@@ -68,7 +68,7 @@ Every result can be saved as JSON (Mouse Delivery also as CSV with every interva
 
 - Timing is measured on the PC side (when a report reached Windows), not inside the device, and it is not click-to-screen latency.
 - Sensor tests depend on your hand and the stops: ±1–2 % is normal accuracy.
-- Stick positions are read via XInput; pads that only appear as HID (e.g. a DualSense without Steam) get timing only.
+- Stick positions come from XInput, or from HID reports for pads without XInput (DualSense, Switch Pro); the HID axis mapping is best effort and shown on screen.
 - Stick and trigger thresholds are provisional.
 
 ## Releases
@@ -92,7 +92,7 @@ The resulting `dist\InputProbe.exe` (~0.4 MB) needs the .NET Desktop Runtime 10.
 ## Layout
 
 ```
-src/InputProbe.Core    capture (Raw Input, XInput), analysis, export, RU/EN texts and guides
+src/InputProbe.Core    capture (Raw Input, XInput, HID), analysis, history, export, RU/EN/ZH texts and guides
 src/InputProbe.App     WinForms interface
 tests/InputProbe.Tests analysis and Raw Input parsing tests on synthetic data
 ```

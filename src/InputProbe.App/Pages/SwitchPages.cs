@@ -2,6 +2,7 @@ using InputProbe.App.Ui;
 using InputProbe.Core.Analysis;
 using InputProbe.Core.Capture;
 using InputProbe.Core.Export;
+using InputProbe.Core.History;
 using InputProbe.Core.Localization;
 
 namespace InputProbe.App.Pages;
@@ -19,7 +20,8 @@ public sealed class ClicksPage : PageBase
     private readonly Panel _area = new() { Dock = DockStyle.Top, Height = 140, BackColor = Color.FromArgb(240, 244, 255), BorderStyle = BorderStyle.FixedSingle };
     private readonly Label _areaText = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, Font = UiKit.Medium, ForeColor = UiKit.Muted };
     private readonly ListView _table = UiKit.Table(("ck.col.button", 130), ("ck.col.presses", 80), ("ck.col.hold", 200), ("ck.col.gap", 110), ("ck.col.chatter", 80), ("ck.col.short", 80));
-    private readonly NotesView _notes = new() { Height = 110, Dock = DockStyle.Top };
+    private readonly NotesView _notes = new() { Height = 0, Dock = DockStyle.Top };
+    private readonly TileGrid _tiles = new();
 
     private RecState _state;
     private long _recStart;
@@ -31,20 +33,17 @@ public sealed class ClicksPage : PageBase
 
     public ClicksPage(AppServices s) : base(s)
     {
-        _start = UiKit.Button("", (_, _) => StartStop());
+        _start = UiKit.Primary("", (_, _) => StartStop());
         _save = UiKit.Button("", (_, _) => Save());
         _report = ReportButton(() => CopyReport(Current(), _status));
         _area.Controls.Add(_areaText);
         _table.Dock = DockStyle.Top;
         _table.Height = 160;
 
-        Controls.Add(_notes);
-        Controls.Add(_table);
-        Controls.Add(UiKit.Row(_summary));
-        Controls.Add(_area);
-        Controls.Add(UiKit.Row(_status));
-        Controls.Add(_howto);
-        Controls.Add(UiKit.Row(_lDuration, _duration, _lThreshold, _threshold, _start, _save, _report));
+        Stack(
+            Card(UiKit.Row(_lDuration, _duration, _lThreshold, _threshold), UiKit.Row(_start, _save, _report), _howto),
+            Card(UiKit.Row(_status), _area),
+            Card(_tiles, _table, _notes));
         ApplyLanguage();
     }
 
@@ -139,7 +138,8 @@ public sealed class ClicksPage : PageBase
     {
         _table.BeginUpdate();
         _table.Items.Clear();
-        if (_result == null) { _summary.Text = ""; _notes.Clear(); _table.EndUpdate(); return; }
+        if (_result == null) { _summary.Text = ""; _notes.Clear(); _tiles.Show(Array.Empty<Metric>()); _table.EndUpdate(); return; }
+        _tiles.Show(Summary.For(_result), m => m.Name is "Chatter" or "Short presses" && m.Value > 0 ? UiKit.Bad : null);
         _summary.Text = L.F("ck.summary", _result.TotalPresses, _result.MaxPerSecond);
         _summary.ForeColor = _result.Switches.Sum(s => s.Chatter) > 0 ? UiKit.Bad : UiKit.Accent;
         foreach (var s in _result.Switches)
@@ -179,7 +179,8 @@ public sealed class KeyboardPage : PageBase
     private readonly Label _held = UiKit.Text("", UiKit.Bold, UiKit.Accent);
     private readonly Label _summary = UiKit.Text("", UiKit.Big);
     private readonly ListView _table = UiKit.Table(("kb.col.key", 130), ("ck.col.presses", 80), ("ck.col.hold", 200), ("ck.col.gap", 110), ("ck.col.chatter", 80), ("ck.col.short", 80), ("kb.col.repeat", 100));
-    private readonly NotesView _notes = new() { Height = 110, Dock = DockStyle.Top };
+    private readonly NotesView _notes = new() { Height = 0, Dock = DockStyle.Top };
+    private readonly TileGrid _tiles = new();
 
     private RecState _state;
     private long _recStart;
@@ -191,20 +192,16 @@ public sealed class KeyboardPage : PageBase
 
     public KeyboardPage(AppServices s) : base(s)
     {
-        _start = UiKit.Button("", (_, _) => StartStop());
+        _start = UiKit.Primary("", (_, _) => StartStop());
         _save = UiKit.Button("", (_, _) => Save());
         _report = ReportButton(() => CopyReport(Current(), _status));
         _table.Dock = DockStyle.Top;
         _table.Height = 200;
 
-        Controls.Add(_notes);
-        Controls.Add(_table);
-        Controls.Add(UiKit.Row(_summary));
-        Controls.Add(UiKit.Row(_held));
-        Controls.Add(_typeHere);
-        Controls.Add(UiKit.Row(_status));
-        Controls.Add(_howto);
-        Controls.Add(UiKit.Row(_lDuration, _duration, _lThreshold, _threshold, _start, _save, _report));
+        Stack(
+            Card(UiKit.Row(_lDuration, _duration, _lThreshold, _threshold), UiKit.Row(_start, _save, _report), _howto),
+            Card(UiKit.Row(_status), _typeHere, UiKit.Row(_held)),
+            Card(_tiles, _table, _notes));
         ApplyLanguage();
     }
 
@@ -314,7 +311,8 @@ public sealed class KeyboardPage : PageBase
     {
         _table.BeginUpdate();
         _table.Items.Clear();
-        if (_result == null) { _summary.Text = ""; _notes.Clear(); _table.EndUpdate(); return; }
+        if (_result == null) { _summary.Text = ""; _notes.Clear(); _tiles.Show(Array.Empty<Metric>()); _table.EndUpdate(); return; }
+        _tiles.Show(Summary.For(_result), m => m.Name is "Chatter" or "Short presses" && m.Value > 0 ? UiKit.Bad : null);
         var sw = _result.Switches;
         _summary.Text = L.F("kb.summary", sw.TotalPresses, sw.MaxSimultaneous, sw.MaxPerSecond);
         _summary.ForeColor = sw.Switches.Sum(s => s.Chatter) > 0 ? UiKit.Bad : UiKit.Accent;

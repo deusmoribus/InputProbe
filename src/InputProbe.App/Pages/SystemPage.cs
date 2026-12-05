@@ -21,10 +21,9 @@ public sealed class SystemPage : PageBase
     public SystemPage(AppServices s) : base(s)
     {
         _refresh = UiKit.Button("", (_, _) => Run());
-        Controls.Add(_list);
-        Controls.Add(UiKit.Row(_note));
-        Controls.Add(_help);
-        Controls.Add(UiKit.Row(_refresh));
+        Stack(
+            Card(UiKit.Row(_refresh), _help),
+            Card(UiKit.Row(_note), _list));
         ApplyLanguage();
     }
 
