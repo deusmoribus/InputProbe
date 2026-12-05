@@ -17,7 +17,7 @@ public sealed class ClicksPage : PageBase
     private readonly HelpPanel _howto = new("help.clicks.sum", "help.clicks.body");
     private readonly Label _status = UiKit.Text("", UiKit.Medium);
     private readonly Label _summary = UiKit.Text("", UiKit.Big);
-    private readonly Panel _area = new() { Dock = DockStyle.Top, Height = 140, BackColor = Color.FromArgb(240, 244, 255), BorderStyle = BorderStyle.FixedSingle };
+    private readonly Panel _area = new() { Dock = DockStyle.Top, Height = 140, BackColor = Theme.P.Info, BorderStyle = BorderStyle.None };
     private readonly Label _areaText = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, Font = UiKit.Medium, ForeColor = UiKit.Muted };
     private readonly ListView _table = UiKit.Table(("ck.col.button", 130), ("ck.col.presses", 80), ("ck.col.hold", 200), ("ck.col.gap", 110), ("ck.col.chatter", 80), ("ck.col.short", 80));
     private readonly NotesView _notes = new() { Height = 0, Dock = DockStyle.Top };
@@ -37,6 +37,14 @@ public sealed class ClicksPage : PageBase
         _save = UiKit.Button("", (_, _) => Save());
         _report = ReportButton(() => CopyReport(Current(), _status));
         _area.Controls.Add(_areaText);
+        _area.Padding = new Padding(2);
+        _area.Paint += (_, e) =>
+        {
+            _area.BackColor = Theme.P.Info;
+            using var pen = new Pen(Theme.P.Accent, 1.5f) { DashStyle = System.Drawing.Drawing2D.DashStyle.Dash };
+            e.Graphics.DrawRectangle(pen, 1, 1, _area.Width - 3, _area.Height - 3);
+        };
+        _area.Resize += (_, _) => _area.Invalidate();
         _table.Dock = DockStyle.Top;
         _table.Height = 160;
 
@@ -175,7 +183,7 @@ public sealed class KeyboardPage : PageBase
     private readonly Button _start, _save, _report;
     private readonly HelpPanel _howto = new("help.keyboard.sum", "help.keyboard.body");
     private readonly Label _status = UiKit.Text("", UiKit.Medium);
-    private readonly TextBox _typeHere = new() { Dock = DockStyle.Top, Height = 70, Multiline = true, Font = UiKit.Medium, ShortcutsEnabled = false };
+    private readonly TextBox _typeHere = new() { Dock = DockStyle.Top, Height = 70, Multiline = true, Font = UiKit.Medium, ShortcutsEnabled = false, BorderStyle = BorderStyle.FixedSingle };
     private readonly Label _held = UiKit.Text("", UiKit.Bold, UiKit.Accent);
     private readonly Label _summary = UiKit.Text("", UiKit.Big);
     private readonly ListView _table = UiKit.Table(("kb.col.key", 130), ("ck.col.presses", 80), ("ck.col.hold", 200), ("ck.col.gap", 110), ("ck.col.chatter", 80), ("ck.col.short", 80), ("kb.col.repeat", 100));

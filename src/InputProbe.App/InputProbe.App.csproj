@@ -8,6 +8,8 @@
     <AssemblyName>InputProbe</AssemblyName>
     <RootNamespace>InputProbe.App</RootNamespace>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <!-- Precompiled code: faster start (only applies when publishing for a runtime, e.g. win-x64). -->
+    <PublishReadyToRun>true</PublishReadyToRun>
     <Version>0.3.0</Version>
     <Product>InputProbe</Product>
     <Description>Open-source input device tester for Windows</Description>

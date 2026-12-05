@@ -78,14 +78,32 @@ public static class Theme
                 b.ForeColor = P.Text;
                 b.FlatAppearance.BorderColor = P.Border;
                 break;
-            case ComboBox or NumericUpDown or TextBoxBase:
+            case ThemedCombo tc:
+                tc.BackColor = P.Input;
+                tc.ForeColor = P.Text;
+                tc.Invalidate(); // paints itself from the theme
+                break;
+            case NumericUpDown nud:
+                nud.BackColor = P.Input;
+                nud.ForeColor = P.Text;
+                nud.BorderStyle = IsDark ? BorderStyle.None : BorderStyle.Fixed3D;
+                // The spin buttons cannot be themed; the value still changes with the arrow keys and the mouse wheel.
+                if (nud.Controls.Count > 0) nud.Controls[0].Visible = !IsDark;
+                break;
+            case ComboBox or TextBoxBase:
                 c.BackColor = c is RichTextBox ? Swap(c.BackColor) : P.Input;
                 c.ForeColor = P.Text;
-                if (c is ComboBox cb) cb.FlatStyle = IsDark ? FlatStyle.Flat : FlatStyle.Standard;
+                if (c is TextBox tb && !tb.Multiline) tb.BorderStyle = BorderStyle.FixedSingle;
                 break;
-            case ListView or TreeView:
-                c.BackColor = P.Input;
-                c.ForeColor = P.Text;
+            case ListView lv:
+                lv.BackColor = P.Input;
+                lv.ForeColor = P.Text;
+                lv.GridLines = !IsDark; // system grid lines are always light; in dark mode they glare
+                break;
+            case TreeView tv:
+                tv.BackColor = P.Input;
+                tv.ForeColor = P.Text;
+                tv.LineColor = P.Border;
                 break;
             case LinkLabel ll:
                 ll.LinkColor = ll.ActiveLinkColor = P.Accent;
@@ -111,10 +129,26 @@ public static class Theme
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
 
+    [DllImport("user32.dll")]
+    private static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int w, int h, uint flags);
+
     private static void DarkTitleBar(IntPtr hwnd, bool dark)
     {
         int v = dark ? 1 : 0;
         if (DwmSetWindowAttribute(hwnd, 20, ref v, 4) != 0) DwmSetWindowAttribute(hwnd, 19, ref v, 4); // Windows 10 1809–1909 used 19
+        // Windows does not repaint the caption by itself after the change: ask for a frame update and a caption redraw.
+        const uint SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10, SWP_FRAMECHANGED = 0x20;
+        SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        const int WM_NCACTIVATE = 0x0086;
+        bool active = GetForegroundWindow() == hwnd;
+        SendMessage(hwnd, WM_NCACTIVATE, active ? IntPtr.Zero : new IntPtr(1), IntPtr.Zero);
+        SendMessage(hwnd, WM_NCACTIVATE, active ? new IntPtr(1) : IntPtr.Zero, IntPtr.Zero);
     }
 }
 

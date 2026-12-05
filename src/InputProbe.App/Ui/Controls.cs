@@ -68,9 +68,9 @@ public sealed class ModernButton : Button
         Color back, fore, border;
         if (!Enabled)
         {
-            back = primary ? Shapes.Mix(p.Accent, p.Back, 0.6) : p.Surface;
-            fore = primary ? Shapes.Mix(Color.White, p.Back, 0.3) : Shapes.Mix(p.Muted, p.Back, 0.35);
-            border = primary ? back : p.Border;
+            back = p.Surface;
+            fore = Shapes.Mix(p.Muted, p.Back, 0.35);
+            border = Shapes.Mix(p.Border, p.Back, 0.4);
         }
         else if (primary)
         {
@@ -110,10 +110,25 @@ public sealed class Card : Panel
     {
         SetStyle(ControlStyles.ResizeRedraw | ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint, true);
         Dock = DockStyle.Top;
-        AutoSize = true;
-        AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        AutoSize = false; // the height is computed in OnLayout: WinForms' AutoSize does not shrink back reliably
         Padding = new Padding(14, 10, 14, 12);
         BackColor = Theme.P.Back;
+    }
+
+    private bool _sizing;
+
+    protected override void OnLayout(LayoutEventArgs e)
+    {
+        base.OnLayout(e);
+        if (_sizing) return;
+        int h = Padding.Vertical;
+        foreach (Control child in Controls) if (child.Visible) h += child.Height;
+        if (h != Height)
+        {
+            _sizing = true;
+            Height = h;
+            _sizing = false;
+        }
     }
 
     /// <summary>Adds controls top to bottom.</summary>
@@ -126,6 +141,23 @@ public sealed class Card : Panel
             c.BringToFront(); // later children go below earlier ones
         }
         return this;
+    }
+
+    protected override void OnSizeChanged(EventArgs e)
+    {
+        base.OnSizeChanged(e);
+        int max = Math.Max(240, ClientSize.Width - Padding.Horizontal - 16);
+        foreach (var l in Descendants(this).OfType<Label>().Where(l => l.Tag as string == "wrap"))
+            if (l.MaximumSize.Width != max) l.MaximumSize = new Size(max, 0);
+    }
+
+    private static IEnumerable<Control> Descendants(Control c)
+    {
+        foreach (Control child in c.Controls)
+        {
+            yield return child;
+            foreach (var d in Descendants(child)) yield return d;
+        }
     }
 
     protected override void OnPaintBackground(PaintEventArgs e)
@@ -324,5 +356,88 @@ public sealed class NavRail : Control
         }
         using var line = new Pen(p.Border);
         g.DrawLine(line, Width - 1, 0, Width - 1, Height);
+    }
+}
+
+/// <summary>
+/// A drop-down list painted entirely in theme colours: the closed box (text, border, chevron) and the open list.
+/// The standard ComboBox keeps a light arrow button in dark mode and ignores colour changes made while it is open.
+/// </summary>
+public sealed class ThemedCombo : ComboBox
+{
+    private const int WM_PAINT = 0x000F;
+    private bool _hover;
+
+    public ThemedCombo()
+    {
+        DropDownStyle = ComboBoxStyle.DropDownList;
+        DrawMode = DrawMode.OwnerDrawFixed;
+        FlatStyle = FlatStyle.Flat;
+        ItemHeight = 22;
+    }
+
+    protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+    protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnFontChanged(EventArgs e) { base.OnFontChanged(e); ItemHeight = Math.Max(20, Font.Height + 6); }
+
+    protected override void OnDrawItem(DrawItemEventArgs e)
+    {
+        if (e.Index < 0) return;
+        var p = Theme.P;
+        bool selected = (e.State & DrawItemState.Selected) != 0 && (e.State & DrawItemState.ComboBoxEdit) == 0;
+        using var back = new SolidBrush(selected ? p.Accent : p.Input);
+        e.Graphics.FillRectangle(back, e.Bounds);
+        TextRenderer.DrawText(e.Graphics, GetItemText(Items[e.Index]), Font, Rectangle.Inflate(e.Bounds, -4, 0),
+            selected ? Color.White : p.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        base.WndProc(ref m);
+        if (m.Msg != WM_PAINT) return;
+        // Paint over the whole closed box after Windows has drawn it.
+        using var g = Graphics.FromHwnd(Handle);
+        var p = Theme.P;
+        var r = new Rectangle(0, 0, Width - 1, Height - 1);
+        using (var back = new SolidBrush(Enabled ? p.Input : p.Surface)) g.FillRectangle(back, 0, 0, Width, Height);
+        using (var border = new Pen(Focused || _hover ? Shapes.Mix(p.Border, p.Accent, 0.6) : p.Border)) g.DrawRectangle(border, r);
+        int arrowW = 22;
+        var textRect = new Rectangle(6, 0, Width - arrowW - 8, Height);
+        TextRenderer.DrawText(g, SelectedIndex >= 0 ? GetItemText(SelectedItem) : Text, Font, textRect, Enabled ? p.Text : p.Muted,
+            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        // Chevron
+        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        float cx = Width - arrowW / 2f - 2, cy = Height / 2f;
+        using var pen = new Pen(Enabled ? p.Muted : Shapes.Mix(p.Muted, p.Back, 0.5), 1.6f);
+        g.DrawLines(pen, new[] { new PointF(cx - 4, cy - 2), new PointF(cx, cy + 2), new PointF(cx + 4, cy - 2) });
+    }
+}
+
+/// <summary>
+/// Sends the mouse wheel to the window under the cursor instead of the focused one (WinForms' default), so a page
+/// scrolls when the pointer is over it. A control that does not scroll passes the wheel on to its parent itself.
+/// </summary>
+public sealed class WheelUnderCursor : IMessageFilter
+{
+    private const int WM_MOUSEWHEEL = 0x020A, WM_MOUSEHWHEEL = 0x020E;
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern IntPtr WindowFromPoint(Point p);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+
+    public bool PreFilterMessage(ref Message m)
+    {
+        if (m.Msg != WM_MOUSEWHEEL && m.Msg != WM_MOUSEHWHEEL) return false;
+        var target = WindowFromPoint(Cursor.Position);
+        if (target == IntPtr.Zero || target == m.HWnd) return false;
+        GetWindowThreadProcessId(target, out uint pid);
+        if (pid != (uint)Environment.ProcessId) return false; // only within InputProbe
+        SendMessage(target, m.Msg, m.WParam, m.LParam);
+        return true;
     }
 }

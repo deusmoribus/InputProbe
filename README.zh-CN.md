@@ -85,7 +85,9 @@ dotnet tests\InputProbe.Tests\bin\Debug\net10.0-windows\InputProbe.Tests.dll
 dotnet publish src\InputProbe.App -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=none -o dist
 ```
 
-生成的 `dist\InputProbe.exe`（约 0.4 MB）需要 .NET Desktop Runtime 10。如需不依赖运行时的版本，把 `--self-contained false` 改为 `--self-contained true`（约 70 MB）。
+生成的 `dist\InputProbe.exe`（约 1 MB）需要 .NET Desktop Runtime 10。如需不依赖运行时的版本，把 `--self-contained false` 改为 `--self-contained true`（约 70 MB）。
+
+`InputProbe.exe --preview` 会在 Mouse Delivery 页面显示一个基于合成数据的示例结果（有标注，不会保存），用于在没有鼠标的情况下检查界面布局。
 
 ## 目录结构
 

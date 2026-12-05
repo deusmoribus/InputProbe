@@ -1,4 +1,4 @@
-using InputProbe.Core.Analysis;
+﻿using InputProbe.Core.Analysis;
 using InputProbe.Core.Localization;
 
 namespace InputProbe.App.Ui;
@@ -68,7 +68,8 @@ public static class UiKit
     /// <summary>A label that wraps to the width of its parent.</summary>
     public static Label Wrap(string text = "", Font? font = null, Color? color = null)
     {
-        var l = new Label { Text = text, AutoSize = true, UseMnemonic = false, Font = font ?? Base, ForeColor = color ?? Muted, Margin = new Padding(3, 4, 3, 6), MaximumSize = new Size(900, 0) };
+        // Tag "wrap": cards set the maximum width to their own width, so the text wraps at the card's edge.
+        var l = new Label { Text = text, AutoSize = true, UseMnemonic = false, Font = font ?? Base, ForeColor = color ?? Muted, Margin = new Padding(3, 4, 3, 6), MaximumSize = new Size(900, 0), Tag = "wrap" };
         return l;
     }
 
@@ -86,7 +87,7 @@ public static class UiKit
 
     public static ComboBox Combo(int width = 180)
     {
-        return new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = width, Font = Base, Margin = new Padding(3, 5, 12, 3) };
+        return new ThemedCombo { Width = width, Font = Base, Margin = new Padding(3, 5, 12, 3) };
     }
 
     public static FlowLayoutPanel Row(params Control[] controls)
@@ -108,6 +109,16 @@ public static class UiKit
             for (int i = 0; i < lv.Columns.Count - 1; i++) used += lv.Columns[i].Width;
             int w = lv.ClientSize.Width - used;
             var last = lv.Columns[^1];
+            // Too narrow: take the space from the widest other column so nothing is cut off on the right.
+            while (w < 70 && lv.Columns.Count > 1)
+            {
+                var widest = lv.Columns.Cast<ColumnHeader>().Take(lv.Columns.Count - 1).OrderByDescending(c => c.Width).First();
+                int take = Math.Min(70 - w, widest.Width - 60);
+                if (take <= 0) break;
+                widest.Width -= take;
+                used -= take;
+                w += take;
+            }
             int min = last.Tag is string ? 80 : 40;
             if (w > min && last.Width != w) last.Width = w;
         }
@@ -155,64 +166,88 @@ public static class UiKit
     }
 }
 
-/// <summary>Read-only list of findings, coloured by level.</summary>
+/// <summary>Read-only list of findings, coloured by level. Its height follows its text, so it takes no space when empty.</summary>
 public sealed class NotesView : RichTextBox
 {
+    private const int MaxHeight = 240;
+    private int _fittedWidth = -1;
+
     public NotesView()
     {
         ReadOnly = true;
         BorderStyle = BorderStyle.None;
         BackColor = Theme.P.Back;
         Font = UiKit.Base;
-        ScrollBars = RichTextBoxScrollBars.Vertical;
+        ScrollBars = RichTextBoxScrollBars.None;
         DetectUrls = false;
         TabStop = false;
+        Height = 0;
     }
 
-    /// <summary>Empties the list and collapses it, so an empty result takes no space.</summary>
+    /// <summary>Empties the list and collapses it.</summary>
     public new void Clear()
     {
         base.Clear();
         Height = 0;
     }
 
-    /// <summary>Grows to fit the text (up to a limit, then scrolls).</summary>
-    private void FitToText()
-    {
-        int last = Math.Max(0, TextLength - 1);
-        int h = TextLength == 0 ? 0 : GetPositionFromCharIndex(last).Y + Font.Height + 10;
-        Height = Math.Clamp(h, 0, 240);
-    }
-
     public void Show(IEnumerable<Note> notes, string? statusLine = null, NoteLevel statusLevel = NoteLevel.Warning)
     {
         base.Clear();
-        Height = 240;
-        if (!string.IsNullOrEmpty(statusLine)) Append("■ " + statusLine, UiKit.For(statusLevel), bold: true);
+        var lines = new List<(string Text, Color Color, bool Bold)>();
+        if (!string.IsNullOrEmpty(statusLine)) lines.Add(("■ " + statusLine, UiKit.For(statusLevel), true));
         foreach (var n in notes)
         {
             string bullet = n.Level switch { NoteLevel.Good => "✓ ", NoteLevel.Problem => "✗ ", NoteLevel.Warning => "! ", _ => "· " };
-            Append(bullet + L.Format(n), UiKit.For(n.Level));
+            lines.Add((bullet + L.Format(n), UiKit.For(n.Level), false));
         }
-        SelectionStart = 0;
-        ScrollToCaret();
-        FitToText();
+        for (int i = 0; i < lines.Count; i++)
+            Append(lines[i].Text + (i < lines.Count - 1 ? "\n" : ""), lines[i].Color, lines[i].Bold);
+        Fit(force: true);
     }
 
     public void ShowText(string text, Color? color = null)
     {
         base.Clear();
-        Height = 240;
         Append(text, color ?? UiKit.Muted);
-        FitToText();
+        Fit(force: true);
     }
 
+    /// <summary>Inserts text with an explicit font and colour (AppendText does not keep the formatting reliably).</summary>
     private void Append(string text, Color color, bool bold = false)
     {
         SelectionStart = TextLength;
         SelectionLength = 0;
-        SelectionColor = color;
         SelectionFont = bold ? UiKit.Bold : UiKit.Base;
-        AppendText(text + Environment.NewLine);
+        SelectionColor = color;
+        SelectedText = text;
+    }
+
+    protected override void OnSizeChanged(EventArgs e)
+    {
+        base.OnSizeChanged(e);
+        if (Width != _fittedWidth) Fit(force: false); // text re-wraps at the new width
+    }
+
+    /// <summary>Height of the text at the current width, measured line by line (independent of the control's state).</summary>
+    private void Fit(bool force)
+    {
+        if (TextLength == 0) { Height = 0; return; }
+        if (Width < 50) return; // measured again once laid out
+        if (!force && Width == _fittedWidth) return;
+        _fittedWidth = Width;
+        int width = Width - 10;
+        int h = 6;
+        foreach (var line in Text.Split('\n'))
+            h += TextRenderer.MeasureText(line.Length == 0 ? " " : line, UiKit.Bold, new Size(width, int.MaxValue),
+                TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.TextBoxControl).Height + 2;
+        ScrollBars = h > MaxHeight ? RichTextBoxScrollBars.Vertical : RichTextBoxScrollBars.None;
+        Height = Math.Min(h, MaxHeight);
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        Fit(force: true);
     }
 }

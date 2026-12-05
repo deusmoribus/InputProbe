@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Runtime.InteropServices;
 using InputProbe.App.Ui;
 using InputProbe.Core.Capture;
@@ -17,14 +17,15 @@ public sealed class DevicesPage : PageBase
     private readonly Label _promise = UiKit.Wrap("", UiKit.Bold, UiKit.Good);
     private readonly Label _usbTitle = UiKit.Text("", UiKit.Bold);
     private readonly Label _usbPaths = UiKit.Wrap();
-    private readonly TreeView _usbTree = new() { Dock = DockStyle.Top, Height = 300, Font = UiKit.Base, ShowLines = true, BorderStyle = BorderStyle.FixedSingle };
+    private readonly TreeView _usbTree = new() { Dock = DockStyle.Top, Height = 300, Font = UiKit.Base, ShowLines = true, ShowPlusMinus = false, ShowRootLines = false, BorderStyle = BorderStyle.None, FullRowSelect = true };
     private long _lastUpdate;
 
     public DevicesPage(AppServices s) : base(s)
     {
         _refresh = UiKit.Button("", (_, _) => S.RefreshDevices());
         _table.Dock = DockStyle.Top;
-        _table.Height = 320;
+        _table.Height = 200;
+        _table.HandleCreated += (_, _) => FitTable();
         _table.ShowItemToolTips = true;
 
         Stack(
@@ -37,6 +38,15 @@ public sealed class DevicesPage : PageBase
     }
 
     public override string TitleKey => "tab.devices";
+
+    /// <summary>The device table as tall as its rows, so the page scrolls instead of the table.</summary>
+    private void FitTable()
+    {
+        // Computed from the font, not from GetItemRect: the native rows may not exist yet (that threw at start).
+        int row = _table.Font.Height + 5;
+        int header = row + 8;
+        _table.Height = Math.Max(row * 3, header + row * _table.Items.Count + 6);
+    }
 
     public override void ApplyLanguage()
     {
@@ -63,7 +73,16 @@ public sealed class DevicesPage : PageBase
             _table.Items.Add(item);
         }
         _table.EndUpdate();
-        FillUsb();
+        FitTable();
+        // The USB map walks the device tree: build it only when this page is on screen.
+        if (Visible) FillUsb(); else _usbDirty = true;
+    }
+
+    private bool _usbDirty = true;
+
+    public override void OnShown()
+    {
+        if (_usbDirty) { _usbDirty = false; FillUsb(); }
     }
 
     private void FillUsb()
@@ -78,6 +97,11 @@ public sealed class DevicesPage : PageBase
         foreach (var r in roots) _usbTree.Nodes.Add(ToTree(r));
         _usbTree.ExpandAll();
         _usbTree.EndUpdate();
+        // Show the whole tree: the page scrolls, not a box inside it.
+        int nodes = 0;
+        void Count(TreeNodeCollection c) { foreach (TreeNode n in c) { nodes++; Count(n.Nodes); } }
+        Count(_usbTree.Nodes);
+        _usbTree.Height = Math.Max(60, nodes * _usbTree.ItemHeight + 8);
 
         var lines = paths
             .GroupBy(p => p.Device.Name + p.Controller)

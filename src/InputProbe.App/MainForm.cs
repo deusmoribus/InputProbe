@@ -97,19 +97,25 @@ public sealed class MainForm : Form
         Controls.Add(header);
         Controls.Add(status);
 
-        ApplyLanguage();
+        ApplyLanguage(pages: false); // each page already applied its texts when it was built
         Activate(_pages[0]);
 
         _timer.Tick += (_, _) => Pump();
         _timer.Start();
 
-        HandleCreated += (_, _) => ApplyTheme();
+        // Pages are built with the current theme's colours; here only the window frame and native parts need it.
+        HandleCreated += (_, _) => Theme.Apply(this);
         Shown += (_, _) =>
         {
-            ApplyTheme();
             if (_s.Capture.StartupError != null)
                 MessageBox.Show(this, L.F("app.capture.error", _s.Capture.StartupError), "InputProbe", MessageBoxButtons.OK, MessageBoxIcon.Error);
         };
+    }
+
+    /// <summary>Developer preview: synthetic results on the pages that support it (see DeliveryPage.ShowPreview).</summary>
+    public void ShowPreview()
+    {
+        foreach (var p in _pages.OfType<DeliveryPage>()) p.ShowPreview();
     }
 
     private void Activate(PageBase page)
@@ -145,7 +151,9 @@ public sealed class MainForm : Form
         Invalidate(true);
     }
 
-    private void ApplyLanguage()
+    private void ApplyLanguage() => ApplyLanguage(pages: true);
+
+    private void ApplyLanguage(bool pages)
     {
         Text = L.T("app.title") + "  " + AppServices.Version;
         _title.Text = "InputProbe";
@@ -159,7 +167,7 @@ public sealed class MainForm : Form
         _theme.Items.Add(new Choice(L.T("theme.dark"), ThemeMode.Dark));
         _theme.SelectedIndex = (int)keep;
         _promise.Text = L.T("app.promise");
-        foreach (var p in _pages) p.ApplyLanguage();
+        if (pages) foreach (var p in _pages) p.ApplyLanguage();
         _nav.Invalidate();
     }
 

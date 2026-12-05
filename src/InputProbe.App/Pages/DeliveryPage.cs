@@ -86,6 +86,7 @@ public sealed class DeliveryPage : PageBase
         _start.Text = _state == RecState.Idle ? L.T("ui.start") : L.T("ui.stop");
         _device.Enabled = _duration.Enabled = _target.Enabled = _state == RecState.Idle;
         _save.Enabled = _state == RecState.Idle && _result != null && _result.Status != DeliveryStatus.Invalid;
+        if (_preview) _save.Enabled = false;
         _report.Enabled = _save.Enabled;
         if (_state == RecState.Idle && _result == null) _status.Text = L.T("ui.ready");
     }
@@ -95,6 +96,7 @@ public sealed class DeliveryPage : PageBase
         if (_state != RecState.Idle) { Finish(); return; }
         _rec.Clear();
         _starters.Clear();
+        _preview = false;
         _recDevice = Selected<IntPtr>(_device);
         _recSeconds = Selected<int>(_duration);
         _state = RecState.Waiting;
@@ -183,6 +185,32 @@ public sealed class DeliveryPage : PageBase
         _notes.Show(r.Notes, r.StatusKey == null ? null : L.T(r.StatusKey), invalid ? NoteLevel.Problem : NoteLevel.Warning);
         _chart.SetData(invalid ? null : r);
         _hist.SetData(invalid ? null : r);
+    }
+
+    private bool _preview;
+
+    /// <summary>
+    /// Developer preview (command line --preview): a synthetic 1000 Hz run with a few gaps and one stall, to check
+    /// the result layout without a mouse. Clearly labelled, never saved to History, cannot be saved or reported.
+    /// </summary>
+    public void ShowPreview()
+    {
+        long f = S.Freq;
+        var rnd = new Random(7);
+        var reports = new List<TimedReport>();
+        for (int i = 0; i < 10_000; i++)
+        {
+            if (i % 997 == 500 || (i >= 6200 && i < 6214)) continue; // rare gaps and one 15 ms stall
+            double us = i * 1000 + (rnd.NextDouble() - 0.5) * 60;
+            reports.Add(new TimedReport((long)(us * f / 1e6), i % 1500 == 3, 12));
+        }
+        _result = DeliveryAnalyzer.Analyze(reports, f);
+        _resultDevice = null;
+        _preview = true;
+        _status.Text = "Preview — synthetic data, not a measurement.";
+        _status.ForeColor = UiKit.Warn;
+        UpdateButtons();
+        Render();
     }
 
     private (ExportHeader, object)? Current() => _result == null ? null : (S.Header("mouse-delivery", _resultDevice), _result);

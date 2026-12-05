@@ -14,13 +14,15 @@ public sealed class SystemPage : PageBase
     private readonly RichTextBox _list = new()
     {
         ReadOnly = true, BorderStyle = BorderStyle.None, Dock = DockStyle.Top, Height = 560, Font = UiKit.Base,
-        ScrollBars = RichTextBoxScrollBars.Vertical, DetectUrls = false, TabStop = false,
+        ScrollBars = RichTextBoxScrollBars.None, DetectUrls = false, TabStop = false,
     };
     private List<Check> _checks = new();
+    private int _lastWidth;
 
     public SystemPage(AppServices s) : base(s)
     {
         _refresh = UiKit.Button("", (_, _) => Run());
+        _list.SizeChanged += (_, e) => { if (_list.Width != _lastWidth) { _lastWidth = _list.Width; Render(); } }; // re-wrap on resize
         Stack(
             Card(UiKit.Row(_refresh), _help),
             Card(UiKit.Row(_note), _list));
@@ -60,6 +62,9 @@ public sealed class SystemPage : PageBase
         }
         _list.SelectionStart = 0;
         _list.ScrollToCaret();
+        // Grow to the text: one scroll bar (the page's) instead of a list scrolling inside a scrolling page.
+        int last = Math.Max(0, _list.TextLength - 1);
+        _list.Height = _list.TextLength == 0 ? 40 : _list.GetPositionFromCharIndex(last).Y + _list.Font.Height * 2 + 10;
     }
 
     private void Append(string text, Font font, Color color, int indent = 0)

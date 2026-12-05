@@ -163,7 +163,8 @@ public sealed class IntervalChart : Control
                 int x = (int)((t - x0) / span * (w - 1));
                 double v = pass == IntervalClass.Batched ? 0 : d.IntervalUs[i];
                 int y = h - 1 - (int)(Math.Min(v, yMax) / yMax * (h - 1));
-                Plot(px, w, h, x, y, color, big);
+                if (v > yMax) y = 3; // off the scale: keep it visible just below the top border
+                Plot(px, w, h, x, y, color, big || v > yMax);
             }
         }
         var data = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
