@@ -17,9 +17,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The SDK comes from global.json (10.0.x only), so a newer SDK on the runner is never used.
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 10.0.x
+          global-json-file: global.json
+
+      - name: Show the SDK in use
+        run: dotnet --version
 
       - name: Test
         run: |
