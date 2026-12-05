@@ -5,7 +5,7 @@ using InputProbe.Core.Localization;
 
 namespace InputProbe.App;
 
-/// <summary>Header (title, theme, language), left navigation, the selected page, and a status line.</summary>
+/// <summary>Header (title, theme, language), left navigation and the selected page.</summary>
 public sealed class MainForm : Form
 {
     private readonly AppServices _s;
@@ -21,7 +21,6 @@ public sealed class MainForm : Form
     private readonly Label _title = UiKit.Text("InputProbe", UiKit.Title);
     private readonly Label _subtitle = UiKit.Text("", UiKit.Small);
     private readonly Label _logo = new() { Text = "", AutoSize = false, Size = new Size(40, 40), TextAlign = ContentAlignment.MiddleCenter, Font = new Font("Segoe MDL2 Assets", 18f), Margin = new Padding(0, 6, 8, 0) };
-    private readonly ToolStripStatusLabel _promise = new() { Spring = true, TextAlign = ContentAlignment.MiddleLeft };
     private PageBase? _active;
 
     private static readonly (string Glyph, int Page)[] Nav =
@@ -88,14 +87,11 @@ public sealed class MainForm : Form
         header.Controls.Add(_lang, 5, 0);
         var headerLine = new Panel { Dock = DockStyle.Top, Height = 1, Tag = "line" };
 
-        var status = new StatusStrip { SizingGrip = false };
-        status.Items.Add(_promise);
 
         Controls.Add(_content);
         Controls.Add(_nav);
         Controls.Add(headerLine);
         Controls.Add(header);
-        Controls.Add(status);
 
         ApplyLanguage(pages: false); // each page already applied its texts when it was built
         Activate(_pages[0]);
@@ -166,7 +162,6 @@ public sealed class MainForm : Form
         _theme.Items.Add(new Choice(L.T("theme.light"), ThemeMode.Light));
         _theme.Items.Add(new Choice(L.T("theme.dark"), ThemeMode.Dark));
         _theme.SelectedIndex = (int)keep;
-        _promise.Text = L.T("app.promise");
         if (pages) foreach (var p in _pages) p.ApplyLanguage();
         _nav.Invalidate();
     }
