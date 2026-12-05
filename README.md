@@ -85,7 +85,7 @@ dotnet tests\InputProbe.Tests\bin\Debug\net10.0-windows\InputProbe.Tests.dll
 dotnet publish src\InputProbe.App -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=none -o dist
 ```
 
-The resulting `dist\InputProbe.exe` (~1 MB, precompiled for a faster start) needs the .NET Desktop Runtime 10. For a build without that dependency, replace `--self-contained false` with `--self-contained true` (~70 MB).
+The resulting `dist\InputProbe.exe` (~0.6 MB) needs the .NET Desktop Runtime 10. For a build without that dependency, replace `--self-contained false` with `--self-contained true` (~70 MB).
 
 `InputProbe.Tests.dll capture-smoke 10` runs the real capture for 10 seconds and prints what arrived (for manual checks).
 

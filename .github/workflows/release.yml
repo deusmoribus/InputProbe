@@ -41,6 +41,9 @@ jobs:
         run: |
           $common = @('-c','Release','-r','win-x64','-p:PublishSingleFile=true','-p:DebugType=none','-p:DebugSymbols=false','-p:Deterministic=true','-p:ContinuousIntegrationBuild=true','-nologo')
           dotnet publish src/InputProbe.App @common --self-contained true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o out/full
+          # Each build from a clean obj: the framework-dependent build must not pick up code precompiled for the
+          # self-contained runtime (that crashed with 0xC0000602 on other .NET 10 patch versions in v0.3.0).
+          Get-ChildItem src -Directory -Recurse -Filter obj | Remove-Item -Recurse -Force
           dotnet publish src/InputProbe.App @common --self-contained false -o out/compact
 
       - name: Package
