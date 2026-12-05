@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>InputProbe</AssemblyName>
+    <RootNamespace>InputProbe.App</RootNamespace>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <Version>0.1.0</Version>
+    <Product>InputProbe</Product>
+    <Description>Open-source input device tester for Windows</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\InputProbe.Core\InputProbe.Core.csproj" />
+  </ItemGroup>
+</Project>

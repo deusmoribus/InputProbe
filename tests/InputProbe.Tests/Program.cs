@@ -1,0 +1,463 @@
+using System.Buffers.Binary;
+using System.Reflection;
+using InputProbe.Core.Analysis;
+using InputProbe.Core.Capture;
+using InputProbe.Core.Export;
+using InputProbe.Core.Localization;
+
+// "capture-smoke N": runs the real Raw Input capture for N seconds and prints what arrived (manual check).
+if (args.Length > 0 && args[0] == "capture-smoke")
+{
+    int secs = args.Length > 1 ? int.Parse(args[1]) : 5;
+    using var cap = new RawInputCapture();
+    Console.WriteLine("startup error: " + (cap.StartupError ?? "none"));
+    Console.WriteLine("devices: " + string.Join(", ", DeviceEnumerator.List().Select(d => $"{d.Kind}:{d.Name}[{d.VidPid}]")));
+    var all = new List<InputEvent>();
+    var until = DateTime.UtcNow.AddSeconds(secs);
+    while (DateTime.UtcNow < until) { Thread.Sleep(50); cap.Drain(all); }
+    foreach (var g in all.GroupBy(e => (e.Kind, e.Device)))
+        Console.WriteLine($"{g.Key.Kind} device=0x{g.Key.Device.ToInt64():X}: {g.Count()} events, motion {g.Count(e => e.HasMotion)}, batched {g.Count(e => e.Batched)}");
+    Console.WriteLine("total " + all.Count);
+    return 0;
+}
+
+// Minimal dependency-free test runner: every public static void method of Tests is a test.
+int passed = 0, failed = 0;
+foreach (var m in typeof(Tests).GetMethods(BindingFlags.Public | BindingFlags.Static).OrderBy(m => m.Name))
+{
+    try { m.Invoke(null, null); passed++; Console.WriteLine($"  ok   {m.Name}"); }
+    catch (TargetInvocationException ex) { failed++; Console.WriteLine($"  FAIL {m.Name}: {ex.InnerException?.Message}"); }
+}
+Console.WriteLine($"{passed} passed, {failed} failed");
+return failed == 0 ? 0 : 1;
+
+static class Assert
+{
+    public static void True(bool c, string msg) { if (!c) throw new Exception(msg); }
+    public static void Near(double actual, double expected, double tol, string what)
+    {
+        if (double.IsNaN(actual) || Math.Abs(actual - expected) > tol) throw new Exception($"{what}: expected {expected}±{tol}, got {actual}");
+    }
+}
+
+public static class Tests
+{
+    const long F = 10_000_000; // 100 ns ticks, like Stopwatch on most PCs
+    static long Us(double us) => (long)Math.Round(us * F / 1e6);
+
+    // ---------- synthetic data ----------
+    static List<TimedReport> Steady(int hz, double seconds, int motion = 10, double jitterUs = 0, int seed = 1)
+    {
+        var rnd = new Random(seed);
+        double T = 1e6 / hz;
+        var list = new List<TimedReport>();
+        for (int i = 0; i < hz * seconds; i++)
+            list.Add(new TimedReport(Us(i * T + (rnd.NextDouble() - 0.5) * 2 * jitterUs), false, motion));
+        return list;
+    }
+
+    // ---------- delivery ----------
+    public static void Delivery_Perfect1000Hz_Scores10()
+    {
+        var r = DeliveryAnalyzer.Analyze(Steady(1000, 5), F);
+        Assert.True(r.Status == DeliveryStatus.Ok, "status " + r.Status);
+        Assert.True(r.NominalHz == 1000, "rate " + r.NominalHz);
+        Assert.Near(r.Score, 10, 0.001, "score");
+        Assert.Near(r.DeliveredPct, 100, 0.001, "delivered");
+        Assert.True(r.Notes.Any(n => n.Key == "delivery.good.clean"), "clean note");
+    }
+
+    public static void Delivery_Perfect8000Hz_DetectsRateAndScores10()
+    {
+        var r = DeliveryAnalyzer.Analyze(Steady(8000, 3, jitterUs: 10), F);
+        Assert.True(r.NominalHz == 8000, "rate " + r.NominalHz);
+        Assert.Near(r.Score, 10, 0.001, "score");
+    }
+
+    public static void Delivery_TinyGap_NotCalledClean()
+    {
+        // One 3 ms gap in 10 s at 1000 Hz (like a real run): score stays 10, but the note must not claim "no gaps".
+        var src = Steady(1000, 10);
+        var list = src.Where((_, i) => i != 9372 && i != 9373).ToList();
+        var r = DeliveryAnalyzer.Analyze(list, F);
+        Assert.Near(r.Score, 10, 0.001, "score");
+        Assert.True(!r.Notes.Any(n => n.Key == "delivery.good.clean"), "must not say clean");
+        var minor = r.Notes.Single(n => n.Key == "delivery.good.minor");
+        Assert.True((int)minor.Args[0] == 1 && (long)minor.Args[1] == 2, "gaps/slots in note");
+    }
+
+    public static void Start_StrayNudgeThenPause_WaitsForContinuousMotion()
+    {
+        // A nudge at t=0, a 52 ms pause, then continuous 1000 Hz movement: the run must start 0.2 s into the movement.
+        var d = new MotionStartDetector(F);
+        Assert.True(!d.Feed(Us(0)), "nudge must not start");
+        long started = -1;
+        for (int i = 0; i < 1000 && started < 0; i++)
+        {
+            long t = Us(52_000 + i * 1000);
+            if (d.Feed(t)) started = t;
+        }
+        Assert.Near(started / (double)F, 0.252, 0.0015, "start time");
+    }
+
+    public static void Start_125HzMouse_StillStarts()
+    {
+        var d = new MotionStartDetector(F);
+        bool started = false;
+        for (int i = 0; i < 40 && !started; i++) started = d.Feed(Us(i * 8000));
+        Assert.True(started, "8 ms spacing is continuous");
+    }
+
+    public static void Delivery_HeavyJitter_StillDetects1000AndPenalizes()
+    {
+        var r = DeliveryAnalyzer.Analyze(Steady(1000, 5, jitterUs: 300), F);
+        Assert.True(r.NominalHz == 1000 && r.NominalStandard, "rate " + r.NominalHz);
+        Assert.True(r.Notes.Any(n => n.Key == "delivery.cost.jitter"), "jitter note");
+        Assert.True(r.Score < 10, "score " + r.Score);
+    }
+
+    public static void Delivery_TwoPercentDrops_CountedAndPenalized()
+    {
+        var src = Steady(1000, 5);
+        var dropped = src.Where((_, i) => i % 50 != 25).ToList(); // 2 % missing while moving fast
+        var r = DeliveryAnalyzer.Analyze(dropped, F);
+        Assert.True(r.MissedSlots == 100, "missed " + r.MissedSlots);
+        Assert.Near(r.DeliveredPct, 98, 0.1, "delivered");
+        Assert.True(r.Score <= 7, "score should drop, got " + r.Score);
+        Assert.True(r.Notes.Any(n => n.Key == "delivery.cost.missed"), "missed note");
+    }
+
+    public static void Delivery_SlowMovementGaps_NotPenalized()
+    {
+        // 8 kHz mouse moved slowly: each report carries 1 count and only every 3rd slot has something to send.
+        double T = 125;
+        var list = new List<TimedReport>();
+        for (int i = 0; i < 8000 * 3; i += 3) list.Add(new TimedReport(Us(i * T), false, 1));
+        var r = DeliveryAnalyzer.Analyze(list, F, userHz: 8000);
+        Assert.True(r.MissedSlots == 0, "missed " + r.MissedSlots);
+        Assert.True(r.SlowGaps > 1000, "slow gaps " + r.SlowGaps);
+        Assert.True(r.Status == DeliveryStatus.Limited, "status " + r.Status);
+    }
+
+    public static void Delivery_BatchedReports_ExcludedAndReported()
+    {
+        var src = Steady(1000, 4);
+        // every 10th report is drained together with the previous one
+        var list = src.Select((x, i) => i % 10 == 5 ? new TimedReport(src[i - 1].Ticks, true, 10) : x).ToList();
+        var r = DeliveryAnalyzer.Analyze(list, F);
+        Assert.Near(r.BatchedPct, 10, 0.2, "batched %");
+        Assert.True(r.Notes.Any(n => n.Key == "delivery.cost.batched"), "batched note");
+    }
+
+    public static void Delivery_LongStall_Reported()
+    {
+        var src = Steady(1000, 4);
+        var list = src.Where(x => x.Ticks < Us(2_000_000) || x.Ticks > Us(2_020_000)).ToList(); // 20 ms stall
+        var r = DeliveryAnalyzer.Analyze(list, F);
+        Assert.Near(r.LongestGapUs, 21000, 1000, "longest");
+        Assert.Near(r.LongestGapAtS, 2.02, 0.01, "at");
+        Assert.True(r.Notes.Any(n => n.Key == "delivery.cost.stalls"), "stall note");
+    }
+
+    public static void Delivery_TooShort_Invalid()
+    {
+        var r = DeliveryAnalyzer.Analyze(Steady(1000, 0.5), F);
+        Assert.True(r.Status == DeliveryStatus.Invalid && r.Score == 0, "should be invalid");
+    }
+
+    public static void Delivery_NonStandardRate_Reported()
+    {
+        var r = DeliveryAnalyzer.Analyze(Steady(133, 6), F, motionAware: false);
+        Assert.True(!r.NominalStandard && Math.Abs(r.NominalHz - 133) <= 1, "nominal " + r.NominalHz);
+    }
+
+    public static void Delivery_UserRateMismatch_Warned()
+    {
+        var r = DeliveryAnalyzer.Analyze(Steady(1000, 3), F, userHz: 4000);
+        Assert.True(r.Notes.Any(n => n.Key == "delivery.warn.userhz"), "mismatch note");
+    }
+
+    // ---------- sensor ----------
+    static List<MotionReport> Strokes(IEnumerable<(int Counts, double Seconds)> passes, int hz = 1000, double pauseS = 0.5)
+    {
+        var list = new List<MotionReport>();
+        double t = 0; int dir = 1;
+        foreach (var (counts, secs) in passes)
+        {
+            int n = Math.Max(15, (int)(secs * hz));
+            int sent = 0;
+            for (int i = 0; i < n; i++)
+            {
+                int target = (int)Math.Round((double)counts * (i + 1) / n);
+                list.Add(new MotionReport(Us(t * 1e6), dir * (target - sent), 0));
+                sent = target; t += 1.0 / hz;
+            }
+            t += pauseS; dir = -dir; // pause at the stop (or none), then go back
+        }
+        return list;
+    }
+
+    public static void Dpi_TenCentimetres_At800()
+    {
+        int counts = (int)Math.Round(800 * 10 / 2.54); // 3150
+        var r = SensorAnalyzer.MeasureDpi(Strokes(Enumerable.Repeat((counts, 0.6), 5)), F, 10, 800);
+        Assert.True(r.Strokes.Count == 5, "strokes " + r.Strokes.Count);
+        Assert.Near(r.MeasuredCpi, 800, 1, "cpi");
+        Assert.True(r.Notes.Any(n => n.Key == "dpi.match"), "match note");
+    }
+
+    public static void Accel_None_WhenCountsEqual()
+    {
+        var passes = new List<(int, double)>();
+        for (int i = 0; i < 6; i++) { passes.Add((3150, 1.5)); passes.Add((3150, 0.15)); }
+        var r = SensorAnalyzer.MeasureAcceleration(Strokes(passes), F, 800);
+        Assert.Near(r.ChangePct, 0, 0.5, "change");
+        Assert.True(r.Notes.Any(n => n.Key == "accel.none"), "none note");
+    }
+
+    public static void Accel_Positive_Detected()
+    {
+        var passes = new List<(int, double)>();
+        for (int i = 0; i < 6; i++) { passes.Add((3150, 1.5)); passes.Add((3465, 0.15)); } // +10 % when fast
+        var r = SensorAnalyzer.MeasureAcceleration(Strokes(passes), F, 800);
+        Assert.Near(r.ChangePct, 10, 0.5, "change");
+        Assert.True(r.Notes.Any(n => n.Key == "accel.positive"), "positive note");
+        Assert.True(r.SlopePctPerMs > 0, "slope");
+    }
+
+    public static void Tracking_GlitchCounted()
+    {
+        var list = Strokes(new[] { (5000, 0.25) });
+        // inject a backwards jump in the middle of the fast stroke
+        int mid = list.Count / 2;
+        list[mid] = new MotionReport(list[mid].Ticks, -40, 0);
+        var r = SensorAnalyzer.MeasureTracking(list, F, 800);
+        Assert.True(r.Glitches >= 1, "glitches " + r.Glitches);
+        Assert.True(r.PeakSpeedMs > 0.4, "peak m/s " + r.PeakSpeedMs);
+    }
+
+    // Scenarios from real runs: back-and-forth without pauses, the trip to the Stop button.
+    public static void Segment_BackAndForthWithoutPause_SplitsIntoPasses()
+    {
+        var list = Strokes(Enumerable.Repeat((3000, 1.2), 6), pauseS: 0.001);
+        var strokes = SensorAnalyzer.Segment(list, F);
+        Assert.True(strokes.Count == 6, "strokes " + strokes.Count);
+        Assert.True(strokes.All(s => Math.Abs(s.NetCounts - 3000) < 60), "each pass ~3000 counts");
+        Assert.True(strokes.Sum(s => s.Glitches) == 0, "turning around is not a glitch");
+    }
+
+    public static void Accel_SlowPassesWithoutPauses_NoFalseAcceleration()
+    {
+        var passes = new List<(int, double)>();
+        for (int i = 0; i < 6; i++) passes.Add((3150, 1.5));
+        var slow = Strokes(passes, pauseS: 0.001);
+        var fastPasses = Enumerable.Repeat((3150, 0.15), 6).ToList();
+        var fast = Strokes(fastPasses);
+        long shift = slow[^1].Ticks + Us(600_000);
+        var all = slow.Concat(fast.Select(m => new MotionReport(m.Ticks + shift, m.Dx, m.Dy))).ToList();
+        var r = SensorAnalyzer.MeasureAcceleration(all, F, 800);
+        Assert.Near(r.ChangePct, 0, 2, "change");
+        Assert.True(!r.Notes.Any(n => n.Key == "accel.positive" || n.Key == "accel.negative"), "no acceleration claimed");
+    }
+
+    public static void Dpi_TripToStopButton_Excluded()
+    {
+        var passes = Enumerable.Repeat((3150, 0.6), 5).Append((2270, 0.4)).ToList();
+        var r = SensorAnalyzer.MeasureDpi(Strokes(passes), F, 10, 800);
+        Assert.Near(r.MeasuredCpi, 800, 1, "cpi");
+        Assert.True(r.Strokes.Count(s => s.Excluded) == 1, "one excluded");
+        Assert.True(r.Notes.Any(n => n.Key == "sensor.excluded"), "excluded note");
+        Assert.True(!r.Notes.Any(n => n.Key == "dpi.spread"), "no spread warning after exclusion");
+    }
+
+    public static void Trim_ButtonTripsCutAtPauses()
+    {
+        var list = Strokes(new[] { (500, 0.3), (3150, 0.6), (3150, 0.6), (700, 0.3) });
+        var trimmed = SensorAnalyzer.TrimAtPauses(list, head: true, tail: true, F);
+        var strokes = SensorAnalyzer.Segment(trimmed, F);
+        Assert.True(strokes.Count == 2 && strokes.All(s => Math.Abs(s.NetCounts - 3150) < 2), "only the two real passes remain");
+    }
+
+    public static void Accel_UnfixedStops_Flagged()
+    {
+        var rnd = new Random(3);
+        var passes = new List<(int, double)>();
+        for (int i = 0; i < 6; i++) { passes.Add(((int)(3150 * (0.9 + 0.2 * rnd.NextDouble())), 1.5)); passes.Add(((int)(3150 * (0.9 + 0.2 * rnd.NextDouble())), 0.15)); }
+        var r = SensorAnalyzer.MeasureAcceleration(Strokes(passes), F, 800);
+        Assert.True(r.Notes.Any(n => n.Key == "accel.noisy"), "noisy note");
+        Assert.True(!r.Notes.Any(n => n.Key == "accel.positive" || n.Key == "accel.negative"), "no confident claim");
+    }
+
+    // ---------- clicks / keys ----------
+    public static void Clicks_ChatterAndShortPress()
+    {
+        var e = new List<SwitchEvent>
+        {
+            new(Us(0), 0, true), new(Us(80_000), 0, false),          // normal click
+            new(Us(500_000), 0, true), new(Us(560_000), 0, false),
+            new(Us(565_000), 0, true), new(Us(567_000), 0, false),   // bounce: 5 ms gap, 2 ms press
+            new(Us(900_000), 1, true), new(Us(990_000), 1, false),
+        };
+        var r = SwitchAnalyzer.Analyze(e, F);
+        var left = r.Switches.Single(s => s.Id == 0);
+        Assert.True(left.Presses == 3 && left.Chatter == 1 && left.ShortPresses == 1, $"left {left.Presses}/{left.Chatter}/{left.ShortPresses}");
+        Assert.Near(left.MinReleaseToPressMs, 5, 0.01, "gap");
+        Assert.True(r.Switches.Single(s => s.Id == 1).Chatter == 0, "right clean");
+        Assert.True(r.Notes.Any(n => n.Key == "click.chatter"), "chatter note");
+    }
+
+    public static void Keys_RolloverRepeatAndRate()
+    {
+        var e = new List<(SwitchEvent, bool)>();
+        long t = 0;
+        // hold 7 keys at once, 1 ms apart (1000 Hz keyboard), each its own report
+        for (int k = 0; k < 7; k++) { e.Add((new SwitchEvent(t, 65 + k, true), false)); t += Us(1000); }
+        e.Add((new SwitchEvent(t, 65, true), false)); t += Us(1000); // auto-repeat of A
+        for (int k = 0; k < 7; k++) { e.Add((new SwitchEvent(t, 65 + k, false), false)); t += Us(1000); }
+        for (int rep = 0; rep < 10; rep++)
+        {
+            t += Us(100_000);
+            e.Add((new SwitchEvent(t, 80, true), false)); t += Us(1000);
+            e.Add((new SwitchEvent(t, 81, true), false)); t += Us(40_000);
+            e.Add((new SwitchEvent(t, 80, false), false)); t += Us(1000);
+            e.Add((new SwitchEvent(t, 81, false), false));
+        }
+        var r = KeyboardAnalyzer.Analyze(e, F);
+        Assert.True(r.Switches.MaxSimultaneous == 7, "rollover " + r.Switches.MaxSimultaneous);
+        Assert.True(r.Switches.Switches.Single(s => s.Id == 65).Repeats == 1, "repeat");
+        Assert.True(r.EstimatedHz == 1000, "rate " + r.EstimatedHz);
+    }
+
+    // ---------- gamepad ----------
+    public static void Pad_IdleDriftDetected()
+    {
+        var states = Enumerable.Range(0, 200).Select(i => new PadState { LX = 3300, LY = (short)(i % 2 == 0 ? 50 : -50), RX = 10, RY = -10 }).ToList();
+        var r = GamepadAnalyzer.Idle(states);
+        Assert.Near(r.Left.OffsetPct, 10.07, 0.1, "left offset");
+        Assert.True(r.Notes.Any(n => n.Key == "pad.idle.drift" && (string)n.Args[0] == "L"), "drift note");
+        Assert.True(r.Notes.Any(n => n.Key == "pad.idle.center" && (string)n.Args[0] == "R"), "right centred");
+    }
+
+    public static void Pad_CircleVsSquare()
+    {
+        var circle = Enumerable.Range(0, 720).Select(i => (Math.Cos(i * Math.PI / 360) * 32000, Math.Sin(i * Math.PI / 360) * 32000));
+        var c = GamepadAnalyzer.RangeStick(circle);
+        Assert.Near(c.CircularityErrPct, 0, 0.5, "circle error");
+        Assert.Near(c.CoveragePct, 100, 0.01, "coverage");
+        Assert.Near(c.OuterPct, 97.7, 0.3, "outer");
+
+        var square = Enumerable.Range(0, 720).Select(i =>
+        {
+            double a = i * Math.PI / 360, x = Math.Cos(a), y = Math.Sin(a), m = Math.Max(Math.Abs(x), Math.Abs(y));
+            return (x / m * 32000, y / m * 32000);
+        });
+        var s = GamepadAnalyzer.RangeStick(square);
+        Assert.True(s.CircularityErrPct > 8, "square error " + s.CircularityErrPct);
+    }
+
+    // ---------- raw input parsing ----------
+    public static void Parser_AlignedBlocks_MouseKeyboardHid()
+    {
+        var p = new RawInputParser(8);
+        var buf = new byte[256];
+        int off = 0;
+        // mouse: header 24 + RAWMOUSE 24 = 48
+        WriteHeader(buf, off, 0, 48, 0x1111);
+        BinaryPrimitives.WriteUInt16LittleEndian(buf.AsSpan(off + 24 + 4), RawMouseButtons.LeftDown);
+        BinaryPrimitives.WriteInt32LittleEndian(buf.AsSpan(off + 24 + 12), -7);
+        BinaryPrimitives.WriteInt32LittleEndian(buf.AsSpan(off + 24 + 16), 3);
+        off += 48;
+        // keyboard: header 24 + RAWKEYBOARD 16 = 40
+        WriteHeader(buf, off, 1, 40, 0x2222);
+        BinaryPrimitives.WriteUInt16LittleEndian(buf.AsSpan(off + 24 + 2), 1); // break = key up
+        BinaryPrimitives.WriteUInt16LittleEndian(buf.AsSpan(off + 24 + 6), 0x41);
+        off += 40;
+        // hid: header 24 + 8 + 5 bytes = 37, padded to 40
+        WriteHeader(buf, off, 2, 37, 0x1111);
+        BinaryPrimitives.WriteInt32LittleEndian(buf.AsSpan(off + 24), 5);
+        BinaryPrimitives.WriteInt32LittleEndian(buf.AsSpan(off + 28), 1);
+        off += 40;
+        // a second mouse report of the first device in the same wake → batched
+        WriteHeader(buf, off, 0, 48, 0x1111);
+        off += 48;
+
+        var output = new List<InputEvent>();
+        p.BeginWake();
+        int used = p.ParseBlocks(buf, 4, 123, null, output);
+        Assert.True(used == off, $"consumed {used} vs {off}");
+        Assert.True(output.Count == 4, "count " + output.Count);
+        Assert.True(output[0].Kind == InputKind.Mouse && output[0].Dx == -7 && output[0].Dy == 3 && output[0].ButtonFlags == RawMouseButtons.LeftDown, "mouse");
+        Assert.True(output[1].Kind == InputKind.Keyboard && output[1].VKey == 0x41 && output[1].IsKeyUp, "keyboard");
+        Assert.True(output[2].Kind == InputKind.Hid && output[2].HidReportSize == 5 && output[2].Batched, "hid (same device as mouse → batched)");
+        Assert.True(!output[0].Batched && !output[1].Batched && output[3].Batched, "batched flags");
+    }
+
+    static void WriteHeader(byte[] b, int off, uint type, uint size, long device)
+    {
+        BinaryPrimitives.WriteUInt32LittleEndian(b.AsSpan(off), type);
+        BinaryPrimitives.WriteUInt32LittleEndian(b.AsSpan(off + 4), size);
+        BinaryPrimitives.WriteInt64LittleEndian(b.AsSpan(off + 8), device);
+    }
+
+    public static void DeviceIds_ParsedFromPaths()
+    {
+        var (v, p) = DeviceEnumerator.ParseIds(@"\\?\HID#VID_046D&PID_C547&MI_01&Col01#8&1d1e2c&0&0000#{378de44c-56ef-11d1-bc8c-00a0c91405dd}");
+        Assert.True(v == 0x046D && p == 0xC547, $"usb {v:X4}:{p:X4}");
+        var (bv, bp) = DeviceEnumerator.ParseIds(@"\\?\HID#{00001124-0000-1000-8000-00805f9b34fb}_VID&0002054c_PID&0ce6&Col01#9&...");
+        Assert.True(bv == 0x054C && bp == 0x0CE6, $"bt {bv:X4}:{bp:X4}");
+        Assert.True(DeviceEnumerator.GuessConnection(@"\\?\HID#{00001124-0000-1000-8000-00805f9b34fb}_VID&0002054c") == Connection.Bluetooth, "bt conn");
+    }
+
+    // ---------- localization / export ----------
+    public static void Localization_EveryKeyHasBothLanguages()
+    {
+        foreach (var (k, v) in L.All)
+            Assert.True(!string.IsNullOrWhiteSpace(v.Ru) && !string.IsNullOrWhiteSpace(v.En), "empty text for " + k);
+    }
+
+    public static void Help_EveryPageHasGuideAndGlossary()
+    {
+        foreach (var page in new[] { "delivery", "dpi", "accel", "track", "clicks", "keyboard", "pad", "devices" })
+            foreach (var lang in new[] { Lang.Ru, Lang.En })
+            {
+                L.Current = lang;
+                string sum = L.T($"help.{page}.sum"), body = L.T($"help.{page}.body");
+                Assert.True(!sum.StartsWith("[") && !body.StartsWith("["), $"help for {page} missing ({lang})");
+                Assert.True(body.Contains("## ") && body.Contains("• "), $"help for {page} has no headings or terms ({lang})");
+                if (page != "devices") Assert.True(body.Split('\n').Any(l => l.StartsWith("1. ")), $"help for {page} has no steps ({lang})");
+            }
+    }
+
+    public static void Localization_AnalysisNotesAllExist()
+    {
+        // Run every analyzer on data that produces as many different notes as possible and format them.
+        var notes = new List<Note>();
+        notes.AddRange(DeliveryAnalyzer.Analyze(Steady(1000, 5), F).Notes);
+        notes.AddRange(DeliveryAnalyzer.Analyze(Steady(1000, 0.5), F).Notes);
+        notes.AddRange(SensorAnalyzer.MeasureDpi(new List<MotionReport>(), F, 10).Notes);
+        notes.AddRange(SensorAnalyzer.MeasureAcceleration(new List<MotionReport>(), F, 800).Notes);
+        notes.AddRange(SensorAnalyzer.MeasureTracking(new List<MotionReport>(), F, 0).Notes);
+        notes.AddRange(GamepadAnalyzer.Idle(new List<PadState>()).Notes);
+        notes.AddRange(GamepadAnalyzer.Range(new List<PadState>()).Notes);
+        notes.AddRange(KeyboardAnalyzer.Analyze(new List<(SwitchEvent, bool)>(), F).Notes);
+        foreach (var lang in new[] { Lang.Ru, Lang.En })
+        {
+            L.Current = lang;
+            foreach (var n in notes)
+            {
+                string s = L.Format(n);
+                Assert.True(!s.StartsWith("[") && !s.Contains("{0"), $"bad text for {n.Key}: {s}");
+            }
+        }
+    }
+
+    public static void Export_JsonHasNoSeriesAndCsvHasRows()
+    {
+        var r = DeliveryAnalyzer.Analyze(Steady(1000, 3), F);
+        var h = new ExportHeader("InputProbe", "0.1.0", "mouse-delivery", DateTimeOffset.UnixEpoch, "Test mouse", "046D:C547", "Usb", "Windows");
+        string json = ResultExporter.ToJson(h, r);
+        Assert.True(json.Contains("\"NominalHz\": 1000") && !json.Contains("IntervalUs"), "json");
+        string csv = ResultExporter.DeliveryCsv(r);
+        Assert.True(csv.Split('\n').Length > 2999, "csv rows");
+    }
+}

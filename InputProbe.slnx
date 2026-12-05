@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/InputProbe.App/InputProbe.App.csproj" />
+    <Project Path="src/InputProbe.Core/InputProbe.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/InputProbe.Tests/InputProbe.Tests.csproj" />
+  </Folder>
+</Solution>

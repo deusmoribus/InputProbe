@@ -1,0 +1,64 @@
+using System.Diagnostics;
+using InputProbe.App.Ui;
+using InputProbe.Core.Capture;
+using InputProbe.Core.Localization;
+
+namespace InputProbe.App.Pages;
+
+public abstract class PageBase : UserControl
+{
+    protected readonly AppServices S;
+
+    protected PageBase(AppServices services)
+    {
+        S = services;
+        Dock = DockStyle.Fill;
+        Font = UiKit.Base;
+        Padding = new Padding(10);
+        AutoScroll = true;
+        BackColor = SystemColors.Window;
+    }
+
+    public abstract string TitleKey { get; }
+    public virtual void OnEvents(List<InputEvent> events) { }
+    public virtual void OnTick() { }
+    public virtual void OnShown() { }
+    public virtual void OnHidden() { }
+    public abstract void ApplyLanguage();
+
+    protected long Now => Stopwatch.GetTimestamp();
+    protected double Seconds(long ticks) => ticks / (double)S.Freq;
+
+    /// <summary>Fills a device picker with "Auto" and the devices of one kind, keeping the selection.</summary>
+    protected void FillDevices(ComboBox combo, Func<DeviceInfo, bool> filter, bool withAuto = true)
+    {
+        var selected = (combo.SelectedItem as Choice)?.Value;
+        combo.BeginUpdate();
+        combo.Items.Clear();
+        if (withAuto) combo.Items.Add(new Choice(L.T("ui.device.auto"), IntPtr.Zero));
+        foreach (var d in S.Devices.Where(filter)) combo.Items.Add(new Choice(d.Display, d.Handle));
+        int idx = 0;
+        for (int i = 0; i < combo.Items.Count; i++) if (Equals(((Choice)combo.Items[i]!).Value, selected)) idx = i;
+        if (combo.Items.Count > 0) combo.SelectedIndex = idx;
+        combo.EndUpdate();
+    }
+
+    protected static void FillDurations(ComboBox combo, int[] seconds, bool manual, int defaultIndex)
+    {
+        int keep = combo.SelectedIndex >= 0 ? combo.SelectedIndex : defaultIndex;
+        combo.Items.Clear();
+        foreach (var s in seconds) combo.Items.Add(new Choice(L.F("ui.seconds", s), s));
+        if (manual) combo.Items.Add(new Choice(L.T("ui.manual"), 0));
+        combo.SelectedIndex = Math.Min(keep, combo.Items.Count - 1);
+    }
+
+    protected static T? Selected<T>(ComboBox combo) => combo.SelectedItem is Choice c && c.Value is T v ? v : default;
+}
+
+/// <summary>A combo box item: shown text and an attached value.</summary>
+public sealed record Choice(string Text, object Value)
+{
+    public override string ToString() => Text;
+}
+
+public enum RecState { Idle, Waiting, Recording }

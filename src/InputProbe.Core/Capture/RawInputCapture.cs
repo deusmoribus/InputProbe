@@ -1,0 +1,208 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using InputProbe.Core.Native;
+
+namespace InputProbe.Core.Capture;
+
+/// <summary>
+/// Receives Raw Input on a dedicated high-priority thread with a message-only window and stamps every report
+/// with <see cref="Stopwatch.GetTimestamp"/>. Consumers pull events with <see cref="Drain"/>.
+/// </summary>
+/// <remarks>
+/// Mice and game controllers are received even while the app is in the background (RIDEV_INPUTSINK).
+/// The keyboard is registered only while <see cref="KeyboardEnabled"/> is set, and its reports are kept only
+/// while this process owns the foreground window, so nothing typed into other programs is ever recorded.
+/// </remarks>
+public sealed unsafe class RawInputCapture : IDisposable
+{
+    private const uint MsgSetKeyboard = Win32.WM_APP + 1;
+    private const int MaxPending = 4_000_000;
+
+    private readonly object _lock = new();
+    private List<InputEvent> _pending = new(16384);
+    private readonly List<InputEvent> _scratch = new(1024);
+    private readonly RawInputParser _parser = new();
+    private readonly Thread _thread;
+    private readonly ManualResetEventSlim _ready = new();
+    private readonly uint _pid = (uint)Environment.ProcessId;
+    private Win32.WndProc? _wndProc;
+    private IntPtr _hwnd;
+    private string _className = "InputProbeRaw_" + Guid.NewGuid().ToString("N");
+    private byte[] _buffer = new byte[64 * 1024];
+    private volatile bool _keyboard;
+    private long _dropped;
+
+    public event Action? DevicesChanged;
+
+    public RawInputCapture()
+    {
+        _thread = new Thread(Run) { IsBackground = true, Name = "RawInput capture", Priority = ThreadPriority.Highest };
+        _thread.Start();
+        _ready.Wait(TimeSpan.FromSeconds(5));
+    }
+
+    public string? StartupError { get; private set; }
+    public long DroppedEvents => Interlocked.Read(ref _dropped);
+
+    public bool KeyboardEnabled
+    {
+        get => _keyboard;
+        set
+        {
+            if (_keyboard == value) return;
+            _keyboard = value;
+            if (_hwnd != IntPtr.Zero) Win32.PostMessage(_hwnd, MsgSetKeyboard, value ? 1 : 0, IntPtr.Zero);
+        }
+    }
+
+    /// <summary>Moves all events received since the last call into <paramref name="into"/>.</summary>
+    public void Drain(List<InputEvent> into)
+    {
+        List<InputEvent> taken;
+        lock (_lock)
+        {
+            if (_pending.Count == 0) return;
+            taken = _pending;
+            _pending = new List<InputEvent>(Math.Max(1024, taken.Count));
+        }
+        into.AddRange(taken);
+    }
+
+    private void Run()
+    {
+        uint taskIndex = 0;
+        IntPtr mmcss = IntPtr.Zero;
+        try { mmcss = Win32.AvSetMmThreadCharacteristics("Games", ref taskIndex); } catch { /* optional */ }
+
+        try
+        {
+            _wndProc = WndProc;
+            var wc = new Win32.WNDCLASSEX
+            {
+                Size = (uint)Marshal.SizeOf<Win32.WNDCLASSEX>(),
+                WndProc = Marshal.GetFunctionPointerForDelegate(_wndProc),
+                Instance = Win32.GetModuleHandle(null),
+                ClassName = _className,
+            };
+            if (Win32.RegisterClassEx(ref wc) == 0) throw new InvalidOperationException("RegisterClassEx failed: " + Marshal.GetLastWin32Error());
+            _hwnd = Win32.CreateWindowEx(0, _className, "InputProbe raw input", 0, 0, 0, 0, 0, Win32.HWND_MESSAGE, IntPtr.Zero, wc.Instance, IntPtr.Zero);
+            if (_hwnd == IntPtr.Zero) throw new InvalidOperationException("CreateWindowEx failed: " + Marshal.GetLastWin32Error());
+            Register(keyboard: false);
+        }
+        catch (Exception ex)
+        {
+            StartupError = ex.Message;
+            _ready.Set();
+            return;
+        }
+        _ready.Set();
+
+        while (Win32.GetMessage(out var msg, IntPtr.Zero, 0, 0) > 0)
+        {
+            Win32.TranslateMessage(ref msg);
+            Win32.DispatchMessage(ref msg);
+        }
+
+        Win32.DestroyWindow(_hwnd);
+        Win32.UnregisterClass(_className, Win32.GetModuleHandle(null));
+        if (mmcss != IntPtr.Zero) Win32.AvRevertMmThreadCharacteristics(mmcss);
+    }
+
+    private void Register(bool keyboard)
+    {
+        uint sink = Win32.RIDEV_INPUTSINK | Win32.RIDEV_DEVNOTIFY;
+        var list = new List<Win32.RAWINPUTDEVICE>
+        {
+            new() { UsagePage = 0x01, Usage = 0x02, Flags = sink, Target = _hwnd }, // mouse
+            new() { UsagePage = 0x01, Usage = 0x04, Flags = sink, Target = _hwnd }, // joystick
+            new() { UsagePage = 0x01, Usage = 0x05, Flags = sink, Target = _hwnd }, // gamepad
+        };
+        list.Add(keyboard
+            ? new() { UsagePage = 0x01, Usage = 0x06, Flags = Win32.RIDEV_INPUTSINK, Target = _hwnd }
+            : new() { UsagePage = 0x01, Usage = 0x06, Flags = Win32.RIDEV_REMOVE, Target = IntPtr.Zero });
+        var arr = list.ToArray();
+        if (!Win32.RegisterRawInputDevices(arr, (uint)arr.Length, (uint)Marshal.SizeOf<Win32.RAWINPUTDEVICE>()))
+        {
+            // Removing a keyboard registration that never existed fails; register the rest alone then.
+            var rest = arr.Take(3).ToArray();
+            Win32.RegisterRawInputDevices(rest, (uint)rest.Length, (uint)Marshal.SizeOf<Win32.RAWINPUTDEVICE>());
+        }
+    }
+
+    private bool Accept(InputKind kind)
+    {
+        if (kind != InputKind.Keyboard) return true;
+        if (!_keyboard) return false;
+        Win32.GetWindowThreadProcessId(Win32.GetForegroundWindow(), out uint pid);
+        return pid == _pid;
+    }
+
+    private IntPtr WndProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam)
+    {
+        switch (msg)
+        {
+            case Win32.WM_INPUT:
+                OnInput(lParam);
+                break; // DefWindowProc must still run for WM_INPUT so Windows can clean up.
+            case Win32.WM_INPUT_DEVICE_CHANGE:
+                try { DevicesChanged?.Invoke(); } catch { }
+                return IntPtr.Zero;
+            case MsgSetKeyboard:
+                Register(wParam != IntPtr.Zero);
+                return IntPtr.Zero;
+        }
+        return Win32.DefWindowProc(hwnd, msg, wParam, lParam);
+    }
+
+    private void OnInput(IntPtr hRawInput)
+    {
+        long now = Stopwatch.GetTimestamp();
+        _scratch.Clear();
+        _parser.BeginWake();
+        uint header = (uint)_parser.HeaderSize;
+
+        // The report this message belongs to.
+        uint size = 0;
+        Win32.GetRawInputData(hRawInput, Win32.RID_INPUT, null, ref size, header);
+        if (size > 0)
+        {
+            EnsureBuffer((int)size);
+            fixed (byte* p = _buffer)
+            {
+                if (Win32.GetRawInputData(hRawInput, Win32.RID_INPUT, p, ref size, header) == size)
+                    _parser.ParseOne(new ReadOnlySpan<byte>(p, (int)size), now, Accept, _scratch);
+            }
+        }
+
+        // Everything else already queued: drained now, so it shares this timestamp (and is marked batched).
+        for (int guard = 0; guard < 64; guard++)
+        {
+            uint cb = (uint)_buffer.Length;
+            uint count;
+            fixed (byte* p = _buffer)
+            {
+                count = Win32.GetRawInputBuffer(p, ref cb, header);
+                if (count == 0 || count == uint.MaxValue) break;
+                _parser.ParseBlocks(new ReadOnlySpan<byte>(p, _buffer.Length), (int)count, now, Accept, _scratch);
+            }
+        }
+
+        if (_scratch.Count == 0) return;
+        lock (_lock)
+        {
+            if (_pending.Count + _scratch.Count > MaxPending) { Interlocked.Add(ref _dropped, _scratch.Count); return; }
+            _pending.AddRange(_scratch);
+        }
+    }
+
+    private void EnsureBuffer(int size)
+    {
+        if (_buffer.Length < size) _buffer = new byte[Math.Max(size, _buffer.Length * 2)];
+    }
+
+    public void Dispose()
+    {
+        if (_hwnd != IntPtr.Zero) Win32.PostMessage(_hwnd, Win32.WM_QUIT, IntPtr.Zero, IntPtr.Zero);
+        _thread.Join(1000);
+    }
+}

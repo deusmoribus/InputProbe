@@ -1,0 +1,267 @@
+using InputProbe.App.Ui;
+using InputProbe.Core.Analysis;
+using InputProbe.Core.Capture;
+using InputProbe.Core.Export;
+using InputProbe.Core.Localization;
+
+namespace InputProbe.App.Pages;
+
+/// <summary>
+/// Controllers. Source is either an XInput slot (sees virtual pads from Steam Input / DS4Windows too, gives stick
+/// positions) or a HID controller via Raw Input (the physical device, timing only).
+/// </summary>
+public sealed class GamepadPage : PageBase
+{
+    private enum Test { Delivery, Idle, Range }
+    private sealed record Source(int Slot, IntPtr Hid); // Slot ≥ 0: XInput, else HID handle
+
+    private readonly ComboBox _source = UiKit.Combo(360);
+    private readonly Label _lSource = UiKit.Text();
+    private readonly Button _bDelivery, _bIdle, _bRange, _save;
+    private readonly HelpPanel _howto = new("help.pad.sum", "help.pad.body");
+    private readonly Label _status = UiKit.Text("", UiKit.Medium);
+    private readonly PadView _pad = new() { Dock = DockStyle.Top, Height = 230 };
+    private readonly Label _headline = UiKit.Text("", UiKit.Big);
+    private readonly Label _detail = UiKit.Wrap("", UiKit.Base, UiKit.Muted);
+    private readonly NotesView _notes = new() { Height = 120, Dock = DockStyle.Top };
+    private readonly IntervalChart _chart = new() { Height = 220, Dock = DockStyle.Top };
+
+    private RecState _state;
+    private Test _test;
+    private Source? _recSource;
+    private long _recStart;
+    private double _recSeconds;
+    private readonly List<TimedReport> _reports = new();
+    private readonly List<PadState> _states = new();
+    private readonly List<XInputSample> _samples = new();
+    private object? _result;
+    private Test _resultTest;
+    private string _resultLabel = "";
+    private bool[] _lastConnected = new bool[4];
+    private long _lastSample;
+    private MotionStartDetector _starter = new(1);
+
+    public GamepadPage(AppServices s) : base(s)
+    {
+        _bDelivery = UiKit.Button("", (_, _) => Start(Test.Delivery));
+        _bIdle = UiKit.Button("", (_, _) => Start(Test.Idle));
+        _bRange = UiKit.Button("", (_, _) => Start(Test.Range));
+        _save = UiKit.Button("", (_, _) => Save());
+
+        Controls.Add(_chart);
+        Controls.Add(_notes);
+        Controls.Add(UiKit.Row(_detail));
+        Controls.Add(UiKit.Row(_headline));
+        Controls.Add(_pad);
+        Controls.Add(UiKit.Row(_status));
+        Controls.Add(_howto);
+        Controls.Add(UiKit.Row(_bDelivery, _bIdle, _bRange, _save));
+        Controls.Add(UiKit.Row(_lSource, _source));
+
+        S.DevicesChanged += FillSources;
+        ApplyLanguage();
+    }
+
+    public override string TitleKey => "tab.gamepad";
+
+    public override void ApplyLanguage()
+    {
+        _lSource.Text = L.T("gp.source");
+        _bDelivery.Text = L.T("gp.test.delivery");
+        _bIdle.Text = L.T("gp.test.idle");
+        _bRange.Text = L.T("gp.test.range");
+        _save.Text = L.T("ui.save");
+        _howto.ApplyLanguage();
+        FillSources();
+        UpdateButtons();
+        Render();
+    }
+
+    private void FillSources()
+    {
+        var keep = _source.SelectedItem as Choice;
+        _source.BeginUpdate();
+        _source.Items.Clear();
+        for (int slot = 0; slot < 4; slot++)
+        {
+            bool on = S.Poller.IsConnected(slot);
+            _source.Items.Add(new Choice(L.F("gp.source.xinput", slot + 1, L.T(on ? "gp.connected" : "gp.disconnected")), new Source(slot, IntPtr.Zero)));
+        }
+        foreach (var d in S.Devices.Where(d => d.IsGameController))
+            _source.Items.Add(new Choice(L.F("gp.source.hid", d.Display), new Source(-1, d.Handle)));
+        int idx = -1;
+        for (int i = 0; i < _source.Items.Count; i++)
+            if (keep != null && Equals(((Choice)_source.Items[i]!).Value, keep.Value)) idx = i;
+        if (idx < 0) idx = Enumerable.Range(0, 4).FirstOrDefault(i => S.Poller.IsConnected(i));
+        _source.SelectedIndex = Math.Min(idx, _source.Items.Count - 1);
+        _source.EndUpdate();
+    }
+
+    private Source? Current => (_source.SelectedItem as Choice)?.Value as Source;
+
+    public override void OnShown() => S.Poller.Enabled = true;
+
+    public override void OnHidden()
+    {
+        if (_state != RecState.Idle) { _state = RecState.Idle; _status.Text = L.T("ui.tab.left"); }
+        S.Poller.Recording = false;
+        S.Poller.Precise = false;
+        S.Poller.Enabled = false;
+        UpdateButtons();
+    }
+
+    private void UpdateButtons()
+    {
+        bool idle = _state == RecState.Idle;
+        _bDelivery.Enabled = _bIdle.Enabled = _bRange.Enabled = _source.Enabled = idle;
+        _save.Enabled = idle && _result != null;
+        if (idle && _result == null && !_status.Text.Contains(':')) _status.Text = L.T("ui.ready");
+    }
+
+    private void Start(Test test)
+    {
+        var src = Current;
+        if (src == null) return;
+        if (test != Test.Delivery && src.Slot < 0) { _status.Text = L.T("gp.needxinput"); _status.ForeColor = UiKit.Warn; return; }
+        _test = test;
+        _recSource = src;
+        _reports.Clear(); _states.Clear(); _samples.Clear(); _starter = new MotionStartDetector(S.Freq);
+        _recSeconds = test == Test.Range ? 15 : 10;
+        _pad.SetRange(null, null);
+        if (src.Slot >= 0)
+        {
+            var drop = new List<XInputSample>();
+            S.Poller.Drain(drop); // discard anything older than this run
+            S.Poller.Precise = test == Test.Delivery;
+            S.Poller.Recording = true;
+        }
+        // Delivery waits for the first report so the hands-on start is not counted as a gap.
+        _state = test == Test.Delivery ? RecState.Waiting : RecState.Recording;
+        _recStart = Now;
+        _status.ForeColor = UiKit.Accent;
+        _status.Text = test == Test.Delivery ? L.T("ui.waiting.move") : L.F("ui.recording", _recSeconds, 0);
+        UpdateButtons();
+    }
+
+    public override void OnEvents(List<InputEvent> events)
+    {
+        if (_state == RecState.Idle || _recSource == null || _recSource.Slot >= 0) return;
+        foreach (var e in events)
+        {
+            if (e.Kind != InputKind.Hid || e.Device != _recSource.Hid) continue;
+            if (_state == RecState.Waiting) { if (!_starter.Feed(e.Ticks)) continue; _state = RecState.Recording; _recStart = e.Ticks; }
+            _reports.Add(new TimedReport(e.Ticks, e.Batched, -1));
+        }
+    }
+
+    public override void OnTick()
+    {
+        // Device list for XInput changes without a Windows notification; refresh when a slot's state flips.
+        var now = Enumerable.Range(0, 4).Select(S.Poller.IsConnected).ToArray();
+        if (!now.SequenceEqual(_lastConnected)) { _lastConnected = now; if (_state == RecState.Idle) FillSources(); }
+
+        var src = _state != RecState.Idle ? _recSource : Current;
+        if (src != null && src.Slot >= 0 && S.Poller.IsConnected(src.Slot))
+        {
+            _pad.HasState = true;
+            _pad.SetState(S.Poller.Latest(src.Slot));
+        }
+        else if (_pad.HasState) { _pad.HasState = false; _pad.Invalidate(); }
+
+        if (_state == RecState.Idle || _recSource == null) return;
+
+        if (_recSource.Slot >= 0)
+        {
+            int before = _samples.Count;
+            S.Poller.Drain(_samples);
+            for (int i = before; i < _samples.Count; i++)
+            {
+                if (_samples[i].Slot != _recSource.Slot) continue;
+                if (_state == RecState.Waiting) { if (!_starter.Feed(_samples[i].Ticks)) continue; _state = RecState.Recording; _recStart = _samples[i].Ticks; }
+                if (_samples[i].Ticks >= _recStart) _reports.Add(new TimedReport(_samples[i].Ticks, false, -1));
+                _states.Add(_samples[i].State);
+            }
+            // Idle/range also sample the current state at ~60 Hz: a pad at rest sends no new packets.
+            if (_test != Test.Delivery && Now - _lastSample > S.Freq / 60)
+            {
+                _lastSample = Now;
+                _states.Add(S.Poller.Latest(_recSource.Slot));
+            }
+        }
+
+        if (_state == RecState.Recording)
+        {
+            double left = _recSeconds - Seconds(Now - _recStart);
+            if (left <= 0) { Finish(); return; }
+            _status.Text = L.F("ui.recording", left, _test == Test.Delivery ? _reports.Count : _states.Count);
+        }
+        else if (Seconds(Now - _recStart) > 20) Finish(); // nothing arrived
+    }
+
+    private void Finish()
+    {
+        _state = RecState.Idle;
+        S.Poller.Recording = false;
+        S.Poller.Precise = false;
+        _resultTest = _test;
+        _resultLabel = (_source.SelectedItem as Choice)?.Text ?? "";
+        bool xinput = _recSource?.Slot >= 0;
+        _result = _test switch
+        {
+            Test.Delivery => _reports.Count < 3 ? null : DeliveryAnalyzer.Analyze(_reports.ToList(), S.Freq, 0, motionAware: false),
+            Test.Idle => GamepadAnalyzer.Idle(_states.ToList()),
+            _ => GamepadAnalyzer.Range(_states.ToList()),
+        };
+        if (_result is DeliveryResult d && xinput) d.Notes.Insert(0, Note.Of(NoteLevel.Info, "gp.xinput.note"));
+        _status.Text = _result == null ? L.T("ui.nothing") : L.T("ui.done");
+        _status.ForeColor = UiKit.Muted;
+        UpdateButtons();
+        Render();
+    }
+
+    private void Render()
+    {
+        _chart.SetData(null);
+        switch (_result)
+        {
+            case DeliveryResult d:
+                bool invalid = d.Status == DeliveryStatus.Invalid;
+                _headline.Text = invalid ? L.T("dl.score.invalid") : L.F("dl.score", d.Score);
+                _headline.ForeColor = invalid ? UiKit.Muted : UiKit.ForScore(d.Score);
+                _detail.Text = L.F("dl.rate", d.NominalHz, L.T("dl.rate.detected"), d.AverageHz, d.DeliveredPct) + "\r\n" +
+                    L.F("dl.metrics", d.MedianUs, d.IqrUs, d.P01Us, d.P99Us, d.P999Us, d.MaxUs, d.Gaps, d.MissedSlots, d.SlowGaps, d.BatchedPct, d.LongestGapUs / 1000, d.LongestGapAtS);
+                _notes.Show(d.Notes, d.StatusKey == null ? null : L.T(d.StatusKey), invalid ? NoteLevel.Problem : NoteLevel.Warning);
+                if (!invalid) _chart.SetData(d);
+                break;
+            case IdleResult i:
+                _headline.Text = L.T("gp.test.idle");
+                _headline.ForeColor = i.Notes.Any(n => n.Level == NoteLevel.Problem) ? UiKit.Bad : UiKit.Good;
+                _detail.Text = L.F("gp.idle", i.Left.OffsetPct, i.Left.NoisePct, i.Right.OffsetPct, i.Right.NoisePct);
+                _notes.Show(i.Notes);
+                break;
+            case RangeResult r:
+                _headline.Text = L.T("gp.test.range");
+                _headline.ForeColor = r.Notes.Any(n => n.Level == NoteLevel.Warning) ? UiKit.Warn : UiKit.Good;
+                _detail.Text = L.F("gp.range", r.Left.OuterPct, r.Left.CircularityErrPct, r.Right.OuterPct, r.Right.CircularityErrPct, r.LeftTriggerMax, r.RightTriggerMax);
+                _notes.Show(r.Notes);
+                _pad.SetRange(r.Left.BinRadius, r.Right.BinRadius);
+                break;
+            default:
+                _headline.Text = "";
+                _detail.Text = S.Devices.Any(d => d.IsGameController) || Enumerable.Range(0, 4).Any(S.Poller.IsConnected) ? "" : L.T("gp.none");
+                _notes.Clear();
+                break;
+        }
+    }
+
+    private void Save()
+    {
+        if (_result == null) return;
+        string test = _resultTest switch { Test.Delivery => "controller-delivery", Test.Idle => "controller-idle", _ => "controller-range" };
+        DeviceInfo? dev = _recSource is { Slot: < 0 } ? S.Find(_recSource.Hid) : null;
+        string json = ResultExporter.ToJson(S.Header(test, dev, _resultLabel), _result);
+        string? csv = _result is DeliveryResult d ? ResultExporter.DeliveryCsv(d) : null;
+        var path = UiKit.SaveDialog(this, test, json, csv);
+        if (path != null) _status.Text = L.F("ui.saved", path);
+    }
+}

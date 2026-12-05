@@ -1,0 +1,132 @@
+using InputProbe.Core.Capture;
+
+namespace InputProbe.Core.Analysis;
+
+public sealed class StickIdle
+{
+    public double OffsetXPct { get; init; }
+    public double OffsetYPct { get; init; }
+    public double OffsetPct => Math.Sqrt(OffsetXPct * OffsetXPct + OffsetYPct * OffsetYPct);
+    public double NoisePct { get; init; }
+    public double MaxPct { get; init; }
+}
+
+public sealed class IdleResult
+{
+    public StickIdle Left { get; init; } = new();
+    public StickIdle Right { get; init; } = new();
+    public int MaxTriggerAtRest { get; init; }
+    public int GhostPresses { get; init; }
+    public int Samples { get; init; }
+    public List<Note> Notes { get; init; } = new();
+}
+
+public sealed class StickRange
+{
+    public double OuterPct { get; init; }        // median of the per-direction maxima, % of full scale
+    public double CircularityErrPct { get; init; }// mean |r/outer − 1| over directions, %
+    public double CoveragePct { get; init; }     // directions visited
+    public double[] BinRadius { get; init; } = new double[RangeAnalyzerBins]; // per 10° direction, fraction of full scale
+    public const int RangeAnalyzerBins = 36;
+}
+
+public sealed class RangeResult
+{
+    public StickRange Left { get; init; } = new();
+    public StickRange Right { get; init; } = new();
+    public int LeftTriggerMax { get; init; }
+    public int RightTriggerMax { get; init; }
+    public int LeftTriggerSteps { get; init; }
+    public int RightTriggerSteps { get; init; }
+    public List<Note> Notes { get; init; } = new();
+}
+
+/// <summary>Stick and trigger quality from XInput states. Thresholds are provisional and shown as such.</summary>
+public static class GamepadAnalyzer
+{
+    private const double Full = 32767.0;
+
+    public static IdleResult Idle(IReadOnlyList<PadState> s)
+    {
+        var notes = new List<Note>();
+        if (s.Count < 20)
+        {
+            notes.Add(Note.Of(NoteLevel.Warning, "pad.idle.few"));
+            return new IdleResult { Samples = s.Count, Notes = notes };
+        }
+        var left = IdleStick(s.Select(p => (double)p.LX).ToList(), s.Select(p => (double)p.LY).ToList());
+        var right = IdleStick(s.Select(p => (double)p.RX).ToList(), s.Select(p => (double)p.RY).ToList());
+        int trig = s.Max(p => Math.Max(p.LeftTrigger, p.RightTrigger));
+        int ghost = 0;
+        for (int i = 1; i < s.Count; i++) ghost += System.Numerics.BitOperations.PopCount((uint)(s[i].Buttons & ~s[i - 1].Buttons));
+
+        foreach (var (name, st) in new[] { ("L", left), ("R", right) })
+        {
+            double off = st.OffsetPct;
+            notes.Add(off < 3 ? Note.Of(NoteLevel.Good, "pad.idle.center", name, Math.Round(off, 1))
+                : off < 8 ? Note.Of(NoteLevel.Warning, "pad.idle.offset", name, Math.Round(off, 1))
+                : Note.Of(NoteLevel.Problem, "pad.idle.drift", name, Math.Round(off, 1)));
+            if (st.NoisePct > 1) notes.Add(Note.Of(NoteLevel.Warning, "pad.idle.noise", name, Math.Round(st.NoisePct, 2)));
+        }
+        if (trig > 10) notes.Add(Note.Of(NoteLevel.Warning, "pad.idle.trigger", trig));
+        if (ghost > 0) notes.Add(Note.Of(NoteLevel.Problem, "pad.idle.ghost", ghost));
+        notes.Add(Note.Of(NoteLevel.Info, "pad.provisional"));
+        return new IdleResult { Left = left, Right = right, MaxTriggerAtRest = trig, GhostPresses = ghost, Samples = s.Count, Notes = notes };
+    }
+
+    private static StickIdle IdleStick(List<double> x, List<double> y)
+    {
+        double mx = x.Average(), my = y.Average();
+        double noise = Math.Sqrt((Stats.StdDev(x) * Stats.StdDev(x) + Stats.StdDev(y) * Stats.StdDev(y)) / 2);
+        double max = 0;
+        for (int i = 0; i < x.Count; i++) max = Math.Max(max, Math.Sqrt(x[i] * x[i] + y[i] * y[i]));
+        return new StickIdle { OffsetXPct = mx / Full * 100, OffsetYPct = my / Full * 100, NoisePct = noise / Full * 100, MaxPct = max / Full * 100 };
+    }
+
+    public static RangeResult Range(IReadOnlyList<PadState> s)
+    {
+        var left = RangeStick(s.Select(p => ((double)p.LX, (double)p.LY)));
+        var right = RangeStick(s.Select(p => ((double)p.RX, (double)p.RY)));
+        var notes = new List<Note>();
+        foreach (var (name, st) in new[] { ("L", left), ("R", right) })
+        {
+            if (st.CoveragePct < 80) { notes.Add(Note.Of(NoteLevel.Warning, "pad.range.coverage", name, Math.Round(st.CoveragePct))); continue; }
+            notes.Add(st.OuterPct >= 95 ? Note.Of(NoteLevel.Good, "pad.range.full", name, Math.Round(st.OuterPct))
+                : Note.Of(NoteLevel.Warning, "pad.range.short", name, Math.Round(st.OuterPct)));
+            notes.Add(st.CircularityErrPct < 6 ? Note.Of(NoteLevel.Good, "pad.range.round", name, Math.Round(st.CircularityErrPct, 1))
+                : st.CircularityErrPct < 12 ? Note.Of(NoteLevel.Warning, "pad.range.uneven", name, Math.Round(st.CircularityErrPct, 1))
+                : Note.Of(NoteLevel.Info, "pad.range.square", name, Math.Round(st.CircularityErrPct, 1)));
+        }
+        int lt = s.Count > 0 ? s.Max(p => p.LeftTrigger) : 0, rt = s.Count > 0 ? s.Max(p => p.RightTrigger) : 0;
+        int lSteps = s.Select(p => p.LeftTrigger).Distinct().Count(), rSteps = s.Select(p => p.RightTrigger).Distinct().Count();
+        if (lt > 0 || rt > 0)
+        {
+            notes.Add(lt >= 250 && rt >= 250 ? Note.Of(NoteLevel.Good, "pad.trig.full", lt, rt) : Note.Of(NoteLevel.Warning, "pad.trig.short", lt, rt));
+        }
+        notes.Add(Note.Of(NoteLevel.Info, "pad.provisional"));
+        return new RangeResult { Left = left, Right = right, LeftTriggerMax = lt, RightTriggerMax = rt, LeftTriggerSteps = lSteps, RightTriggerSteps = rSteps, Notes = notes };
+    }
+
+    public static StickRange RangeStick(IEnumerable<(double X, double Y)> points)
+    {
+        int bins = StickRange.RangeAnalyzerBins;
+        var maxR = new double[bins];
+        foreach (var (x, y) in points)
+        {
+            double r = Math.Sqrt(x * x + y * y) / Full;
+            if (r < 0.5) continue; // only the edge counts
+            double a = Math.Atan2(y, x);
+            int b = (int)Math.Floor((a + Math.PI) / (2 * Math.PI) * bins) % bins;
+            maxR[b] = Math.Max(maxR[b], r);
+        }
+        var visited = maxR.Where(r => r > 0).ToList();
+        if (visited.Count == 0) return new StickRange { BinRadius = maxR };
+        double outer = Stats.Median(visited);
+        double err = visited.Average(r => Math.Abs(r / outer - 1)) * 100;
+        return new StickRange
+        {
+            OuterPct = Math.Min(outer, 1.0) * 100, CircularityErrPct = err,
+            CoveragePct = 100.0 * visited.Count / bins, BinRadius = maxR,
+        };
+    }
+}

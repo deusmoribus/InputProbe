@@ -1,0 +1,331 @@
+using InputProbe.App.Ui;
+using InputProbe.Core.Analysis;
+using InputProbe.Core.Capture;
+using InputProbe.Core.Export;
+using InputProbe.Core.Localization;
+
+namespace InputProbe.App.Pages;
+
+/// <summary>Mouse buttons: chatter (double-clicking), press lengths, clicks per second.</summary>
+public sealed class ClicksPage : PageBase
+{
+    private readonly ComboBox _duration = UiKit.Combo(120);
+    private readonly Label _lDuration = UiKit.Text(), _lThreshold = UiKit.Text();
+    private readonly NumericUpDown _threshold = new() { Minimum = 5, Maximum = 120, Value = 30, Width = 60 };
+    private readonly Button _start, _save;
+    private readonly HelpPanel _howto = new("help.clicks.sum", "help.clicks.body");
+    private readonly Label _status = UiKit.Text("", UiKit.Medium);
+    private readonly Label _summary = UiKit.Text("", UiKit.Big);
+    private readonly Panel _area = new() { Dock = DockStyle.Top, Height = 140, BackColor = Color.FromArgb(240, 244, 255), BorderStyle = BorderStyle.FixedSingle };
+    private readonly Label _areaText = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, Font = UiKit.Medium, ForeColor = UiKit.Muted };
+    private readonly ListView _table = UiKit.Table(("ck.col.button", 130), ("ck.col.presses", 80), ("ck.col.hold", 200), ("ck.col.gap", 110), ("ck.col.chatter", 80), ("ck.col.short", 80));
+    private readonly NotesView _notes = new() { Height = 110, Dock = DockStyle.Top };
+
+    private RecState _state;
+    private long _recStart;
+    private double _recSeconds;
+    private readonly List<SwitchEvent> _rec = new();
+    private SwitchResult? _result;
+    private IntPtr _clickDevice;
+    private long _lastLive;
+
+    public ClicksPage(AppServices s) : base(s)
+    {
+        _start = UiKit.Button("", (_, _) => StartStop());
+        _save = UiKit.Button("", (_, _) => Save());
+        _area.Controls.Add(_areaText);
+        _table.Dock = DockStyle.Top;
+        _table.Height = 160;
+
+        Controls.Add(_notes);
+        Controls.Add(_table);
+        Controls.Add(UiKit.Row(_summary));
+        Controls.Add(_area);
+        Controls.Add(UiKit.Row(_status));
+        Controls.Add(_howto);
+        Controls.Add(UiKit.Row(_lDuration, _duration, _lThreshold, _threshold, _start, _save));
+        ApplyLanguage();
+    }
+
+    public override string TitleKey => "tab.clicks";
+
+    public override void ApplyLanguage()
+    {
+        _lDuration.Text = L.T("ui.duration");
+        _lThreshold.Text = L.T("ui.threshold");
+        _save.Text = L.T("ui.save");
+        _howto.ApplyLanguage();
+        _areaText.Text = L.T("ck.area");
+        UiKit.Localize(_table);
+        FillDurations(_duration, new[] { 10, 20, 30 }, manual: true, defaultIndex: 1);
+        UpdateButtons();
+        Render();
+    }
+
+    private void UpdateButtons()
+    {
+        _start.Text = _state == RecState.Idle ? L.T("ui.start") : L.T("ui.stop");
+        _duration.Enabled = _threshold.Enabled = _state == RecState.Idle;
+        _save.Enabled = _state == RecState.Idle && _result != null && _result.TotalPresses > 0;
+        if (_state == RecState.Idle && _result == null) _status.Text = L.T("ui.ready");
+    }
+
+    private void StartStop()
+    {
+        if (_state != RecState.Idle) { Finish(manual: true); return; }
+        _rec.Clear();
+        _result = null;
+        _clickDevice = IntPtr.Zero;
+        _recSeconds = Selected<int>(_duration);
+        _recStart = Now;
+        _state = RecState.Recording;
+        _status.ForeColor = UiKit.Accent;
+        UpdateButtons();
+    }
+
+    public override void OnEvents(List<InputEvent> events)
+    {
+        if (_state != RecState.Recording) return;
+        foreach (var e in events)
+        {
+            if (e.Kind != InputKind.Mouse || e.Device == IntPtr.Zero || e.ButtonFlags == 0) continue;
+            if (e.Ticks < _recStart) continue;
+            if (_clickDevice == IntPtr.Zero) _clickDevice = e.Device;
+            foreach (var (button, down) in RawMouseButtons.Transitions(e.ButtonFlags))
+                _rec.Add(new SwitchEvent(e.Ticks, button, down));
+        }
+    }
+
+    public override void OnTick()
+    {
+        if (_state != RecState.Recording) return;
+        double elapsed = Seconds(Now - _recStart);
+        if (_recSeconds > 0 && elapsed >= _recSeconds) { Finish(manual: false); return; }
+        _status.Text = _recSeconds > 0 ? L.F("ui.recording", _recSeconds - elapsed, _rec.Count) : L.F("ui.recording.manual", elapsed, _rec.Count);
+        if (Now - _lastLive > S.Freq / 4)
+        {
+            _lastLive = Now;
+            _result = SwitchAnalyzer.Analyze(_rec, S.Freq, (double)_threshold.Value);
+            Render();
+        }
+    }
+
+    public override void OnHidden()
+    {
+        if (_state != RecState.Idle) { _state = RecState.Idle; _status.Text = L.T("ui.tab.left"); UpdateButtons(); }
+    }
+
+    private void Finish(bool manual)
+    {
+        _state = RecState.Idle;
+        if (manual)
+        {
+            // The click on "Stop" is not part of the test: drop left-button transitions of the last 0.4 s.
+            long cut = Now - (long)(0.4 * S.Freq);
+            _rec.RemoveAll(e => e.Id == 0 && e.Ticks >= cut);
+        }
+        _result = SwitchAnalyzer.Analyze(_rec, S.Freq, (double)_threshold.Value);
+        _status.Text = L.T("ui.done");
+        _status.ForeColor = UiKit.Muted;
+        UpdateButtons();
+        Render();
+    }
+
+    private void Render()
+    {
+        _table.BeginUpdate();
+        _table.Items.Clear();
+        if (_result == null) { _summary.Text = ""; _notes.Clear(); _table.EndUpdate(); return; }
+        _summary.Text = L.F("ck.summary", _result.TotalPresses, _result.MaxPerSecond);
+        _summary.ForeColor = _result.Switches.Sum(s => s.Chatter) > 0 ? UiKit.Bad : UiKit.Accent;
+        foreach (var s in _result.Switches)
+        {
+            var item = new ListViewItem(new[]
+            {
+                L.T("ck.btn." + s.Id), s.Presses.ToString(), $"{UiKit.N(s.MedianHoldMs)} / {UiKit.N(s.MinHoldMs)}",
+                UiKit.N(s.MinReleaseToPressMs), s.Chatter.ToString(), s.ShortPresses.ToString(),
+            });
+            if (s.Chatter > 0) item.ForeColor = UiKit.Bad;
+            _table.Items.Add(item);
+        }
+        _table.EndUpdate();
+        _notes.Show(_result.Notes);
+    }
+
+    private void Save()
+    {
+        if (_result == null) return;
+        var path = UiKit.SaveDialog(this, "clicks", ResultExporter.ToJson(S.Header("mouse-clicks", S.Find(_clickDevice), "mouse"), _result));
+        if (path != null) _status.Text = L.F("ui.saved", path);
+    }
+}
+
+/// <summary>Keyboard: chatter, rollover and a report-rate estimate. Records only while this window is in front.</summary>
+public sealed class KeyboardPage : PageBase
+{
+    private readonly ComboBox _duration = UiKit.Combo(120);
+    private readonly Label _lDuration = UiKit.Text(), _lThreshold = UiKit.Text();
+    private readonly NumericUpDown _threshold = new() { Minimum = 5, Maximum = 120, Value = 30, Width = 60 };
+    private readonly Button _start, _save;
+    private readonly HelpPanel _howto = new("help.keyboard.sum", "help.keyboard.body");
+    private readonly Label _status = UiKit.Text("", UiKit.Medium);
+    private readonly TextBox _typeHere = new() { Dock = DockStyle.Top, Height = 70, Multiline = true, Font = UiKit.Medium, ShortcutsEnabled = false };
+    private readonly Label _held = UiKit.Text("", UiKit.Bold, UiKit.Accent);
+    private readonly Label _summary = UiKit.Text("", UiKit.Big);
+    private readonly ListView _table = UiKit.Table(("kb.col.key", 130), ("ck.col.presses", 80), ("ck.col.hold", 200), ("ck.col.gap", 110), ("ck.col.chatter", 80), ("ck.col.short", 80), ("kb.col.repeat", 100));
+    private readonly NotesView _notes = new() { Height = 110, Dock = DockStyle.Top };
+
+    private RecState _state;
+    private long _recStart;
+    private double _recSeconds;
+    private readonly List<(SwitchEvent, bool)> _rec = new();
+    private readonly HashSet<int> _down = new();
+    private KeyboardResult? _result;
+    private long _lastLive;
+
+    public KeyboardPage(AppServices s) : base(s)
+    {
+        _start = UiKit.Button("", (_, _) => StartStop());
+        _save = UiKit.Button("", (_, _) => Save());
+        _table.Dock = DockStyle.Top;
+        _table.Height = 200;
+
+        Controls.Add(_notes);
+        Controls.Add(_table);
+        Controls.Add(UiKit.Row(_summary));
+        Controls.Add(UiKit.Row(_held));
+        Controls.Add(_typeHere);
+        Controls.Add(UiKit.Row(_status));
+        Controls.Add(_howto);
+        Controls.Add(UiKit.Row(_lDuration, _duration, _lThreshold, _threshold, _start, _save));
+        ApplyLanguage();
+    }
+
+    public override string TitleKey => "tab.keyboard";
+
+    public override void ApplyLanguage()
+    {
+        _lDuration.Text = L.T("ui.duration");
+        _lThreshold.Text = L.T("ui.threshold");
+        _save.Text = L.T("ui.save");
+        _howto.ApplyLanguage();
+        _typeHere.PlaceholderText = L.T("kb.typehere");
+        UiKit.Localize(_table);
+        FillDurations(_duration, new[] { 15, 30, 60 }, manual: true, defaultIndex: 1);
+        UpdateButtons();
+        Render();
+    }
+
+    private void UpdateButtons()
+    {
+        _start.Text = _state == RecState.Idle ? L.T("ui.start") : L.T("ui.stop");
+        _duration.Enabled = _threshold.Enabled = _state == RecState.Idle;
+        _save.Enabled = _state == RecState.Idle && _result != null && _result.Switches.TotalPresses > 0;
+        if (_state == RecState.Idle && _result == null) _status.Text = L.T("ui.ready");
+    }
+
+    private void StartStop()
+    {
+        if (_state != RecState.Idle) { Finish(); return; }
+        _rec.Clear();
+        _down.Clear();
+        _result = null;
+        _recSeconds = Selected<int>(_duration);
+        _recStart = Now;
+        _state = RecState.Recording;
+        S.Capture.KeyboardEnabled = true;
+        _typeHere.Clear();
+        _typeHere.Focus();
+        _status.ForeColor = UiKit.Accent;
+        UpdateButtons();
+    }
+
+    public static int KeyId(in InputEvent e) => e.VKey | ((e.KeyFlags & 2) != 0 ? 0x10000 : 0);
+
+    public static string KeyName(int id)
+    {
+        var k = (Keys)(id & 0xFFFF);
+        string name = k switch
+        {
+            Keys.ShiftKey => "Shift", Keys.ControlKey => "Ctrl", Keys.Menu => "Alt", Keys.Return => "Enter",
+            Keys.Oemcomma => ",", Keys.OemPeriod => ".", Keys.OemMinus => "-", Keys.Oemplus => "=",
+            _ => k.ToString(),
+        };
+        return (id & 0x10000) != 0 && (k is Keys.Return or Keys.ControlKey or Keys.Menu) ? name + " (R)" : name;
+    }
+
+    public override void OnEvents(List<InputEvent> events)
+    {
+        if (_state != RecState.Recording) return;
+        foreach (var e in events)
+        {
+            if (e.Kind != InputKind.Keyboard || e.VKey == 0 || e.VKey == 0xFF || e.Ticks < _recStart) continue;
+            int id = KeyId(e);
+            bool down = !e.IsKeyUp;
+            _rec.Add((new SwitchEvent(e.Ticks, id, down), e.Batched));
+            if (down) _down.Add(id); else _down.Remove(id);
+        }
+    }
+
+    public override void OnTick()
+    {
+        if (_state != RecState.Recording) return;
+        _held.Text = L.F("kb.held", _down.Count == 0 ? "—" : string.Join(" + ", _down.Select(KeyName)));
+        double elapsed = Seconds(Now - _recStart);
+        if (_recSeconds > 0 && elapsed >= _recSeconds) { Finish(); return; }
+        _status.Text = _recSeconds > 0 ? L.F("ui.recording", _recSeconds - elapsed, _rec.Count) : L.F("ui.recording.manual", elapsed, _rec.Count);
+        if (Now - _lastLive > S.Freq / 4)
+        {
+            _lastLive = Now;
+            _result = KeyboardAnalyzer.Analyze(_rec, S.Freq, (double)_threshold.Value);
+            Render();
+        }
+    }
+
+    public override void OnHidden()
+    {
+        S.Capture.KeyboardEnabled = false;
+        if (_state != RecState.Idle) { _state = RecState.Idle; _status.Text = L.T("ui.tab.left"); UpdateButtons(); }
+    }
+
+    private void Finish()
+    {
+        _state = RecState.Idle;
+        S.Capture.KeyboardEnabled = false;
+        _held.Text = "";
+        _result = KeyboardAnalyzer.Analyze(_rec, S.Freq, (double)_threshold.Value);
+        _status.Text = L.T("ui.done");
+        _status.ForeColor = UiKit.Muted;
+        UpdateButtons();
+        Render();
+    }
+
+    private void Render()
+    {
+        _table.BeginUpdate();
+        _table.Items.Clear();
+        if (_result == null) { _summary.Text = ""; _notes.Clear(); _table.EndUpdate(); return; }
+        var sw = _result.Switches;
+        _summary.Text = L.F("kb.summary", sw.TotalPresses, sw.MaxSimultaneous, sw.MaxPerSecond);
+        _summary.ForeColor = sw.Switches.Sum(s => s.Chatter) > 0 ? UiKit.Bad : UiKit.Accent;
+        foreach (var s in sw.Switches.OrderByDescending(s => s.Chatter).ThenByDescending(s => s.Presses))
+        {
+            var item = new ListViewItem(new[]
+            {
+                KeyName(s.Id), s.Presses.ToString(), $"{UiKit.N(s.MedianHoldMs)} / {UiKit.N(s.MinHoldMs)}",
+                UiKit.N(s.MinReleaseToPressMs), s.Chatter.ToString(), s.ShortPresses.ToString(), s.Repeats.ToString(),
+            });
+            if (s.Chatter > 0) item.ForeColor = UiKit.Bad;
+            _table.Items.Add(item);
+        }
+        _table.EndUpdate();
+        _notes.Show(_result.Notes);
+    }
+
+    private void Save()
+    {
+        if (_result == null) return;
+        var path = UiKit.SaveDialog(this, "keyboard", ResultExporter.ToJson(S.Header("keyboard", null, "keyboard"), _result));
+        if (path != null) _status.Text = L.F("ui.saved", path);
+    }
+}

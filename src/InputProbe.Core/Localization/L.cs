@@ -1,0 +1,234 @@
+using System.Globalization;
+using InputProbe.Core.Analysis;
+
+namespace InputProbe.Core.Localization;
+
+public enum Lang { Ru, En }
+
+/// <summary>
+/// All user-visible text, in Russian and English. Analysis results carry keys; the UI formats them.
+/// Names of tests and measurements (Delivery score, True DPI, Chatter, Rollover…) are English in both languages,
+/// so they match what reviews, forums and other tools call them; explanations follow the interface language.
+/// </summary>
+public static partial class L
+{
+    public static Lang Current { get; set; } = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ru" ? Lang.Ru : Lang.En;
+
+    public static CultureInfo Culture => Current == Lang.Ru ? CultureInfo.GetCultureInfo("ru-RU") : CultureInfo.GetCultureInfo("en-US");
+
+    public static event Action? Changed;
+
+    public static void Set(Lang lang)
+    {
+        if (Current == lang) return;
+        Current = lang;
+        Changed?.Invoke();
+    }
+
+    public static string T(string key)
+    {
+        if (Table.TryGetValue(key, out var v) || Help.TryGetValue(key, out v)) return Current == Lang.Ru ? v.Ru : v.En;
+        return "[" + key + "]";
+    }
+
+    public static string F(string key, params object[] args)
+    {
+        try { return string.Format(Culture, T(key), args); }
+        catch (FormatException) { return T(key); }
+    }
+
+    public static string Format(Note n) =>
+        (n.Points > 0 ? $"−{n.Points.ToString("0.0", Culture)}  " : "") + F(n.Key, n.Args);
+
+    public static IEnumerable<KeyValuePair<string, (string Ru, string En)>> All => Table.Concat(Help);
+
+    private static readonly Dictionary<string, (string Ru, string En)> Table = new()
+    {
+        // ---------- app ----------
+        ["app.title"] = ("InputProbe — тестер устройств ввода", "InputProbe — input device tester"),
+        ["app.lang"] = ("Язык:", "Language:"),
+        ["app.promise"] = ("Только чтение: InputProbe ничего не меняет в Windows, не требует прав администратора и не выходит в интернет.",
+                           "Read-only: InputProbe changes nothing in Windows, needs no administrator rights and never goes online."),
+        ["app.capture.error"] = ("Не удалось запустить захват Raw Input: {0}", "Raw Input capture could not start: {0}"),
+
+        ["tab.delivery"] = ("Mouse Delivery", "Mouse Delivery"),
+        ["tab.sensor"] = ("Mouse Sensor", "Mouse Sensor"),
+        ["tab.clicks"] = ("Clicks", "Clicks"),
+        ["tab.keyboard"] = ("Keyboard", "Keyboard"),
+        ["tab.gamepad"] = ("Controller", "Controller"),
+        ["tab.devices"] = ("Devices", "Devices"),
+
+        ["help.show"] = ("▸ Подробная инструкция и что значат показатели", "▸ Step-by-step guide and what the numbers mean"),
+        ["help.hide"] = ("▾ Скрыть инструкцию", "▾ Hide the guide"),
+
+        // ---------- common ui ----------
+        ["ui.device"] = ("Устройство:", "Device:"),
+        ["ui.device.auto"] = ("Авто — та, что двигается", "Auto — the one that moves"),
+        ["ui.duration"] = ("Длительность:", "Duration:"),
+        ["ui.seconds"] = ("{0} с", "{0} s"),
+        ["ui.manual"] = ("до «Стоп»", "until Stop"),
+        ["ui.start"] = ("Старт", "Start"),
+        ["ui.stop"] = ("Стоп", "Stop"),
+        ["ui.save"] = ("Сохранить…", "Save…"),
+        ["ui.refresh"] = ("Обновить", "Refresh"),
+        ["ui.ready"] = ("Готово к тесту.", "Ready."),
+        ["ui.waiting.move"] = ("Начните двигать — запись начнётся, когда движение станет непрерывным.", "Start moving — recording begins once the movement is continuous."),
+        ["ui.recording"] = ("Запись… осталось {0:0.0} с, отчётов: {1}", "Recording… {0:0.0} s left, reports: {1}"),
+        ["ui.recording.manual"] = ("Запись… {0:0.0} с, отчётов: {1}. Нажмите «Стоп» или пробел, когда закончите.", "Recording… {0:0.0} s, reports: {1}. Press Stop or Space when done."),
+        ["ui.done"] = ("Готово. Результат ниже.", "Done. The result is below."),
+        ["ui.live.rate"] = ("Live: {0} отч/с", "Live: {0} reports/s"),
+        ["ui.saved"] = ("Сохранено: {0}", "Saved: {0}"),
+        ["ui.nothing"] = ("Нет данных за этот прогон.", "No data in this run."),
+        ["ui.threshold"] = ("Chatter threshold, мс:", "Chatter threshold, ms:"),
+        ["ui.tab.left"] = ("Переключение вкладки остановило запись.", "Switching tabs stopped the recording."),
+
+        // ---------- delivery page ----------
+        ["dl.target"] = ("Polling rate в ПО мыши:", "Polling rate in mouse software:"),
+        ["dl.target.auto"] = ("Определить", "Detect"),
+        ["dl.score"] = ("Delivery score: {0:0.0} / 10", "Delivery score: {0:0.0} / 10"),
+        ["dl.score.invalid"] = ("Delivery score: —", "Delivery score: —"),
+        ["dl.rate"] = ("Report rate: {0} Гц{1} · Average rate: {2:0.0} отч/с · Delivered slots: {3:0.00}%", "Report rate: {0} Hz{1} · Average rate: {2:0.0} reports/s · Delivered slots: {3:0.00}%"),
+        ["dl.rate.user"] = (" (задано вами)", " (set by you)"),
+        ["dl.rate.detected"] = (" (определено)", " (detected)"),
+        ["dl.metrics"] = ("Median interval: {0:0.0} мкс · IQR: {1:0.0} · p1: {2:0.0} · p99: {3:0.0} · p99.9: {4:0.0} · Max: {5:0.0} мкс\r\nGaps: {6} (Missed slots: {7}) · Slow-movement pauses: {8} · Batched: {9:0.0}% · Longest gap: {10:0.00} мс на {11:0.00} с",
+                          "Median interval: {0:0.0} µs · IQR: {1:0.0} · p1: {2:0.0} · p99: {3:0.0} · p99.9: {4:0.0} · Max: {5:0.0} µs\r\nGaps: {6} (Missed slots: {7}) · Slow-movement pauses: {8} · Batched: {9:0.0}% · Longest gap: {10:0.00} ms at {11:0.00} s"),
+        ["dl.chart"] = ("Интервалы между отчётами (мкс) по времени. Зелёный — On time, красный — Gap (пропуск), серый — Slow-movement pause, синий — Batched. Пунктир — номинальный период.",
+                        "Intervals between reports (µs) over time. Green — on time, red — gap, grey — slow-movement pause, blue — batched. The dashed line is the nominal period."),
+
+        ["delivery.invalid.none"] = ("Отчётов почти нет — устройство не двигалось?", "Almost no reports — did the device move?"),
+        ["delivery.invalid.few"] = ("Слишком мало данных (нужно ≥ 2 с и ≥ 200 интервалов). Двигайте устройство всё время записи.", "Too little data (needs ≥ 2 s and ≥ 200 intervals). Keep moving the device for the whole run."),
+        ["delivery.limited.slow"] = ("Ограниченный результат: больше половины отчётов несли ≤ 1 отсчёта — двигайте быстрее или поднимите DPI.", "Limited result: over half of the reports carried ≤ 1 count — move faster or raise the DPI."),
+        ["delivery.cost.missed"] = ("Missed slots: {0}% ({1}) — пропущены при быстром движении.", "Missed slots: {0}% ({1}) while moving fast."),
+        ["delivery.cost.tail"] = ("Delay tail: p99 = {0} мкс, это {1}× периода.", "Delay tail: p99 = {0} µs, {1}× the period."),
+        ["delivery.cost.jitter"] = ("Jitter: IQR {0} мкс ({1}% периода) — неровный ритм.", "Jitter: IQR {0} µs ({1}% of the period) — uneven rhythm."),
+        ["delivery.cost.batched"] = ("Batched: {0}% отчётов пришли пачками — Windows отдала их разом.", "Batched: {0}% of reports arrived in batches — Windows handed them over at once."),
+        ["delivery.cost.stalls"] = ("Stalls: {0}, самое длинное {1} мс.", "Stalls: {0}, the longest {1} ms."),
+        ["delivery.info.nonstandard"] = ("Report rate {0} Гц нестандартный (Bluetooth или особый режим) — сравнивайте только с такими же прогонами.", "Report rate {0} Hz is not standard (Bluetooth or a special mode) — compare only with similar runs."),
+        ["delivery.warn.userhz"] = ("Вы указали {0} Гц, а по данным похоже на {1} Гц. Проверьте polling rate в ПО мыши.", "You set {0} Hz, but the data looks like {1} Hz. Check the polling rate in the mouse software."),
+        ["delivery.info.slowgaps"] = ("Slow-movement pauses: {0} — мыши нечего было отправлять, в оценку не входят.", "Slow-movement pauses: {0} — the mouse had nothing to send; not scored."),
+        ["delivery.good.clean"] = ("Отчёты пришли ровно, без пропусков и пачек.", "Reports arrived evenly, without gaps or batches."),
+        ["delivery.good.minor"] = ("Отчёты пришли ровно. Мелочи слишком малы, чтобы влиять на оценку: Gaps {0} (Missed slots: {1}, самый длинный {3} мс), Batched: {2}.",
+                                   "Reports arrived evenly. Minor events too small to affect the score: gaps {0} (missed slots: {1}, longest {3} ms), batched reports: {2}."),
+
+        // ---------- sensor page ----------
+        ["sn.mode"] = ("Тест:", "Test:"),
+        ["sn.mode.dpi"] = ("True DPI", "True DPI"),
+        ["sn.mode.accel"] = ("Acceleration", "Acceleration"),
+        ["sn.mode.track"] = ("Tracking & Speed", "Tracking & Speed"),
+        ["sn.distance"] = ("Distance между упорами, см:", "Distance between stops, cm:"),
+        ["sn.claimed"] = ("DPI в ПО мыши (0 — не знаю):", "DPI in mouse software (0 — unknown):"),
+        ["sn.cpi"] = ("True DPI: {0:0} (Spread между проходами {1:0.0}%)", "True DPI: {0:0} (spread between passes {1:0.0}%)"),
+        ["sn.accel"] = ("Acceleration: {0:+0.0;−0.0;0.0}% (быстрые проходы к медленным) · Speed {1:0.00} → {2:0.00} м/с", "Acceleration: {0:+0.0;−0.0;0.0}% (fast passes vs slow) · Speed {1:0.00} → {2:0.00} m/s"),
+        ["sn.track"] = ("Peak speed: {0} · Straightness: {1:0.00}% · Tracking losses: {2}", "Peak speed: {0} · Straightness: {1:0.00}% · Tracking losses: {2}"),
+        ["sn.strokes"] = ("Passes", "Passes"),
+        ["sn.col.n"] = ("Pass", "Pass"),
+        ["sn.col.counts"] = ("Counts", "Counts"),
+        ["sn.col.value"] = ("DPI / Speed", "DPI / Speed"),
+        ["sn.col.angle"] = ("Angle", "Angle"),
+        ["sn.col.time"] = ("Time, s", "Time, s"),
+
+        ["dpi.none"] = ("Не найдено ни одного годного прохода. Двигайте мышь от упора до упора с паузами.", "No usable pass found. Move the mouse from stop to stop, pausing in between."),
+        ["dpi.few"] = ("Проходов всего {0} — для надёжности сделайте хотя бы 4.", "Only {0} passes — make at least 4 for a reliable result."),
+        ["dpi.spread"] = ("Spread {0}% — проходы заметно разной длины: упоры не жёсткие или проход не по прямой.", "Spread {0}% — passes of noticeably different length: stops not fixed or a pass not straight."),
+        ["dpi.match"] = ("Совпадает с DPI в ПО ({0:+0.0;−0.0;0}%).", "Matches the DPI set in software ({0:+0.0;−0.0;0}%)."),
+        ["dpi.off"] = ("Отличается от DPI в ПО на {0:+0.0;−0.0;0}%.", "Differs from the DPI set in software by {0:+0.0;−0.0;0}%."),
+        ["dpi.faroff"] = ("Сильно отличается от DPI в ПО: {0:+0.0;−0.0;0}%.", "Far from the DPI set in software: {0:+0.0;−0.0;0}%."),
+        ["dpi.hand"] = ("Точность зависит от упоров и руки: ±1–2% — это норма.", "Accuracy depends on the stops and your hand: ±1–2% is normal."),
+        ["sensor.excluded"] = ("Отброшено проходов: {0} из {1} — не прямые или сильно другой длины (например, путь курсора к кнопке). В таблице они серые со значком ✗.", "Passes left out: {0} of {1} — not straight or of a very different length (e.g. the pointer moving to a button). Shown grey with ✗ in the table."),
+        ["accel.few"] = ("Годных проходов {0} — нужно хотя бы 6 (лучше 12+), медленных и быстрых.", "{0} usable passes — needs at least 6 (better 12+), slow and fast."),
+        ["accel.narrow"] = ("Быстрые проходы ненамного быстрее медленных — сделайте разницу заметнее.", "Fast passes are not much faster than slow ones — make the difference larger."),
+        ["accel.noisy"] = ("Проходы с одной скоростью отличаются друг от друга на {0}% — упоры не жёсткие, и рука вносит больше, чем возможное ускорение. Поставьте настоящие упоры (книги, край коврика).", "Passes at the same speed differ by {0}% — the stops are not fixed and the hand adds more than any acceleration. Use real stops (books, the pad's edge)."),
+        ["accel.none"] = ("Acceleration не видно ({0:+0.0;−0.0;0}% — в пределах точности руки).", "No acceleration ({0:+0.0;−0.0;0}% — within hand accuracy)."),
+        ["accel.maybe"] = ("Возможно слабое acceleration: {0:+0.0;−0.0;0}%. Повторите тест с жёсткими упорами.", "Possibly slight acceleration: {0:+0.0;−0.0;0}%. Repeat with hard stops."),
+        ["accel.positive"] = ("Похоже на positive acceleration: быстрые проходы дают на {0:+0.0;−0.0;0}% больше отсчётов.", "Looks like positive acceleration: fast passes give {0:+0.0;−0.0;0}% more counts."),
+        ["accel.negative"] = ("Похоже на negative acceleration или потерю трекинга: {0:+0.0;−0.0;0}% отсчётов на быстрых проходах.", "Looks like negative acceleration or tracking loss: {0:+0.0;−0.0;0}% counts on fast passes."),
+        ["accel.os"] = ("Это ускорение самой мыши (сенсор/прошивка). «Повышенная точность указателя» Windows сюда не входит.", "This is the mouse's own acceleration (sensor/firmware). Windows' \"Enhance pointer precision\" is not included."),
+        ["track.none"] = ("Проходов не найдено.", "No passes found."),
+        ["track.noglitch"] = ("Tracking losses не найдено.", "No tracking losses found."),
+        ["track.glitch"] = ("Tracking losses: {0} — сенсор выдал отскок назад на высокой скорости. Проверьте коврик и чистоту сенсора.", "Tracking losses: {0} — the sensor reported a backward jump at speed. Check the pad and the sensor window."),
+        ["track.straight"] = ("Straightness {0}% — линии ровные.", "Straightness {0}% — lines are straight."),
+        ["track.curvy"] = ("Straightness {0}% — это в основном рука; у сенсора с angle snapping было бы близко к 0.", "Straightness {0}% — mostly the hand; a sensor with angle snapping would be close to 0."),
+        ["track.nocpi"] = ("Скорость в м/с появится, если задать DPI или сначала пройти тест True DPI.", "Speed in m/s appears once you set the DPI or run the True DPI test first."),
+
+        // ---------- clicks ----------
+        ["ck.area"] = ("Кликайте здесь (учитываются клики в любом месте)", "Click here (clicks anywhere count)"),
+        ["ck.summary"] = ("Presses: {0} · Max CPS: {1}", "Presses: {0} · Max CPS: {1}"),
+        ["ck.col.button"] = ("Button", "Button"),
+        ["ck.col.presses"] = ("Presses", "Presses"),
+        ["ck.col.hold"] = ("Hold, ms (median / min)", "Hold, ms (median / min)"),
+        ["ck.col.gap"] = ("Min gap, ms", "Min gap, ms"),
+        ["ck.col.chatter"] = ("Chatter", "Chatter"),
+        ["ck.col.short"] = ("Short presses", "Short presses"),
+        ["ck.btn.0"] = ("Left", "Left"),
+        ["ck.btn.1"] = ("Right", "Right"),
+        ["ck.btn.2"] = ("Middle", "Middle"),
+        ["ck.btn.3"] = ("Back (M4)", "Back (M4)"),
+        ["ck.btn.4"] = ("Forward (M5)", "Forward (M5)"),
+        ["click.none"] = ("Нажатий не было.", "No presses."),
+        ["click.clean"] = ("{0} нажатий, Chatter нет.", "{0} presses, no chatter."),
+        ["click.chatter"] = ("Chatter: {0} раз(а) кнопка «отпустилась и нажалась» быстрее {1} мс. Если вы не делали двойной клик — переключатель изнашивается.", "Chatter: {0} time(s) a button released and pressed again within {1} ms. If you did not double-click, the switch is wearing out."),
+        ["click.short"] = ("Short presses: {0} нажатий короче {1} мс — так коротко палец не нажимает, похоже на ложное срабатывание.", "Short presses: {0} presses shorter than {1} ms — too short for a finger, looks like a false trigger."),
+
+        // ---------- keyboard ----------
+        ["kb.typehere"] = ("Печатайте здесь…", "Type here…"),
+        ["kb.held"] = ("Held now: {0}", "Held now: {0}"),
+        ["kb.summary"] = ("Presses: {0} · Rollover: {1} · Max per second: {2}", "Presses: {0} · Rollover: {1} · Max per second: {2}"),
+        ["kb.col.key"] = ("Key", "Key"),
+        ["kb.col.repeat"] = ("Auto-repeat", "Auto-repeat"),
+        ["key.none"] = ("Нажатий не было.", "No key presses."),
+        ["key.clean"] = ("{0} нажатий, Chatter нет.", "{0} presses, no chatter."),
+        ["key.chatter"] = ("Chatter: {0} раз(а) быстрее {1} мс между отпусканием и нажатием.", "Chatter: {0} time(s) faster than {1} ms between release and press."),
+        ["key.short"] = ("Short presses: {0} нажатий короче {1} мс — похоже на ложное срабатывание.", "Short presses: {0} presses shorter than {1} ms — looks like a false trigger."),
+        ["key.rate"] = ("Polling rate (estimate): ~{0} Гц (по {1} интервалам).", "Polling rate (estimate): ~{0} Hz (from {1} intervals)."),
+        ["key.rate.odd"] = ("Polling rate (estimate): ~{0} Гц, нестандартный (по {1} интервалам).", "Polling rate (estimate): ~{0} Hz, non-standard (from {1} intervals)."),
+        ["key.rate.few"] = ("Для оценки Polling rate поколотите по нескольким клавишам сразу.", "Mash several keys at once to estimate the polling rate."),
+        ["key.rollover"] = ("Rollover: {0} клавиш распознано одновременно.", "Rollover: {0} keys recognized at once."),
+        ["key.rollover.low"] = ("Rollover: {0}. Если зажимали больше — клавиатура ограничивает число одновременных нажатий (или проверка не проводилась).", "Rollover: {0}. If you held more, the keyboard limits simultaneous keys (or this was not tested)."),
+
+        // ---------- gamepad ----------
+        ["gp.source"] = ("Источник:", "Source:"),
+        ["gp.source.xinput"] = ("XInput, слот {0}{1}", "XInput, slot {0}{1}"),
+        ["gp.connected"] = (" — подключён", " — connected"),
+        ["gp.disconnected"] = (" — пусто", " — empty"),
+        ["gp.source.hid"] = ("HID: {0}", "HID: {0}"),
+        ["gp.test.delivery"] = ("Delivery", "Delivery"),
+        ["gp.test.idle"] = ("Stick Drift", "Stick Drift"),
+        ["gp.test.range"] = ("Range & Triggers", "Range & Triggers"),
+        ["gp.needxinput"] = ("Этот тест читает положение стиков через XInput — выберите слот XInput.", "This test reads stick positions via XInput — pick an XInput slot."),
+        ["gp.xinput.note"] = ("XInput: отчёт засчитывается, когда меняется состояние, и время ограничено опросом драйвера. Для точного тайминга физического геймпада используйте источник HID.", "XInput: a report counts when the state changes, and timing is limited by the driver poll. For exact timing of a physical pad use the HID source."),
+        ["gp.idle"] = ("Left: Offset {0:0.0}%, Noise {1:0.00}% · Right: Offset {2:0.0}%, Noise {3:0.00}%", "Left: Offset {0:0.0}%, Noise {1:0.00}% · Right: Offset {2:0.0}%, Noise {3:0.00}%"),
+        ["gp.range"] = ("Left: Outer range {0:0}%, Out-of-round {1:0.0}% · Right: Outer range {2:0}%, Out-of-round {3:0.0}% · Triggers: {4}/{5} из 255", "Left: Outer range {0:0}%, Out-of-round {1:0.0}% · Right: Outer range {2:0}%, Out-of-round {3:0.0}% · Triggers: {4}/{5} of 255"),
+        ["gp.none"] = ("Геймпады не найдены. Подключите геймпад — список обновится сам.", "No controllers found. Connect one — the list updates by itself."),
+        ["pad.idle.few"] = ("Слишком мало данных о состоянии геймпада.", "Too few controller states."),
+        ["pad.idle.center"] = ("Stick {0}: в центре (Offset {1}%).", "Stick {0}: centred (offset {1}%)."),
+        ["pad.idle.offset"] = ("Stick {0}: Offset {1}% — обычная мёртвая зона в игре это скроет.", "Stick {0}: offset {1}% — a usual in-game deadzone hides it."),
+        ["pad.idle.drift"] = ("Stick {0}: Drift {1}% — больше обычной мёртвой зоны, в играх может «ехать».", "Stick {0}: drift {1}% — beyond a usual deadzone; may move in games."),
+        ["pad.idle.noise"] = ("Stick {0}: Noise {1}% в покое.", "Stick {0}: noise {1}% at rest."),
+        ["pad.idle.trigger"] = ("Trigger в покое показывает {0} из 255.", "A trigger at rest reads {0} of 255."),
+        ["pad.idle.ghost"] = ("Ghost presses: {0} — кнопки «нажались» сами.", "Ghost presses: {0} — buttons pressed by themselves."),
+        ["pad.range.coverage"] = ("Stick {0}: обведено только {1}% направлений — обведите край полностью.", "Stick {0}: only {1}% of directions covered — circle the whole edge."),
+        ["pad.range.full"] = ("Stick {0}: полный ход (Outer range {1}%).", "Stick {0}: full travel (outer range {1}%)."),
+        ["pad.range.short"] = ("Stick {0}: не доходит до края — Outer range {1}%.", "Stick {0}: does not reach the edge — outer range {1}%."),
+        ["pad.range.round"] = ("Stick {0}: круглый ход (Out-of-round {1}%).", "Stick {0}: round travel (out-of-round {1}%)."),
+        ["pad.range.uneven"] = ("Stick {0}: неровный ход (Out-of-round {1}%).", "Stick {0}: uneven travel (out-of-round {1}%)."),
+        ["pad.range.square"] = ("Stick {0}: ход ближе к квадрату (Out-of-round {1}%) — так бывает у некоторых геймпадов, в диагоналях выше 100%.", "Stick {0}: travel closer to a square (out-of-round {1}%) — some pads do this; diagonals exceed 100%."),
+        ["pad.trig.full"] = ("Triggers доходят до конца ({0}/{1}).", "Triggers reach the end ({0}/{1})."),
+        ["pad.trig.short"] = ("Triggers не дошли до 255: {0}/{1}. Выжмите до упора или проверьте мёртвую зону в ПО.", "Triggers did not reach 255: {0}/{1}. Pull fully or check the deadzone in the pad's software."),
+        ["pad.provisional"] = ("Пороги для стиков и курков предварительные.", "Stick and trigger thresholds are provisional."),
+
+        // ---------- devices ----------
+        ["dv.col.type"] = ("Type", "Type"),
+        ["dv.col.name"] = ("Name", "Name"),
+        ["dv.col.ids"] = ("VID:PID", "VID:PID"),
+        ["dv.col.conn"] = ("Connection", "Connection"),
+        ["dv.col.rate"] = ("Reports/s", "Reports/s"),
+        ["dv.type.Mouse"] = ("Mouse", "Mouse"),
+        ["dv.type.Keyboard"] = ("Keyboard", "Keyboard"),
+        ["dv.type.Hid"] = ("Controller", "Controller"),
+        ["dv.conn.Unknown"] = ("unknown", "unknown"),
+        ["dv.conn.Usb"] = ("USB", "USB"),
+        ["dv.conn.Bluetooth"] = ("Bluetooth", "Bluetooth"),
+        ["dv.conn.Virtual"] = ("virtual", "virtual"),
+        ["dv.system"] = ("Windows {0} · таймер {1:0.0} МГц · логических процессоров: {2} · .NET {3}", "Windows {0} · timer {1:0.0} MHz · logical processors: {2} · .NET {3}"),
+    };
+}

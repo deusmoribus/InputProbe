@@ -1,0 +1,72 @@
+[Русский](README.ru.md) | **English**
+
+# InputProbe
+
+Open-source input device tester for Windows: mouse, keyboard, controller.
+
+## What it does
+
+| Tab | What it measures |
+|---|---|
+| **Mouse Delivery** | How evenly mouse reports reach Windows: report rate, missed slots, delay tail (p99/p99.9), batched reports, stalls. A Delivery score from 1 to 10 that says which part cost the points. A chart of every interval. |
+| **Mouse Sensor** | **True DPI** with a ruler and stops, sensor **Acceleration** (slow and fast passes between the same stops), **Tracking & Speed**: straightness, peak speed in m/s, tracking losses. |
+| **Clicks** | Button chatter (false double clicks), press lengths, shortest gap, Max CPS — for each of the 5 buttons. |
+| **Keyboard** | Key chatter, auto-repeat, Rollover (how many keys register at once), a polling-rate estimate. |
+| **Controller** | Delivery via **HID** (the physical device) or **XInput** — including **virtual pads from Steam Input / DS4Windows**. Stick drift at rest, roundness and reach of stick travel, trigger travel, a live stick view. |
+| **Devices** | Every mouse, keyboard and controller with its name, VID:PID, connection type and live report rate. |
+
+Every tab has an expandable step-by-step guide and an explanation of every number. Test and measurement names are in English (as in reviews and forums); explanations follow the interface language.
+
+Every result can be saved as JSON (Mouse Delivery also as CSV with every interval). The interface is in English and Russian and switches on the fly.
+
+## Principles
+
+- **Read-only.** InputProbe changes nothing in Windows, needs no administrator rights, installs no drivers or services.
+- **No network.** There is no network code and no telemetry.
+- **No third-party dependencies.** Only .NET and the Windows API; not a single NuGet package.
+- **The keyboard is recorded only during a test and only while the InputProbe window is in front** — typing into other programs is never recorded.
+- **Writes to disk** only `%AppData%\InputProbe\settings.json` (the language) and files you save yourself.
+- **Honest limits.** The Delivery score does not depend on the rate: a steady 1000 Hz and a steady 8000 Hz both get 10, and the rate is shown separately. Pauses from slow mouse movement are not counted as errors. With too little data the result is marked as unreliable instead of showing a green number.
+
+## How it works
+
+- Raw Input is captured on a dedicated high-priority thread (MMCSS "Games") through a message-only window; every report is stamped with `Stopwatch` (QPC) when it arrives.
+- Reports Windows handed over in one batch are marked and left out of the interval statistics.
+- The nominal rate is the one you set or the nearest standard rate (125…8000 Hz) from the lower part of the distribution; non-standard rates (Bluetooth) are shown as they are.
+- A gap is an interval longer than 1.5 periods while moving fast enough (at least 1 count per slot); otherwise it is a "slow-movement pause".
+- Mouse Delivery starts recording only once the movement is continuous (0.2 s), so a nudge while pressing Start is not counted as a gap.
+- Sensor tests split the movement into passes at pauses and at turning points; passes that cannot be a measurement (not straight, very different length, the pointer moving to a button) are left out and marked.
+- XInput is polled on its own thread; during the Delivery test continuously (one core busy for 10 s).
+
+## Limitations
+
+- Timing is measured on the PC side (when a report reached Windows), not inside the device, and it is not click-to-screen latency.
+- Sensor tests depend on your hand and the stops: ±1–2 % is normal accuracy.
+- Stick positions are read via XInput; pads that only appear as HID (e.g. a DualSense without Steam) get timing only.
+- Stick and trigger thresholds are provisional.
+
+## Building
+
+Requires the .NET 10 SDK.
+
+```powershell
+dotnet build InputProbe.slnx
+dotnet tests\InputProbe.Tests\bin\Debug\net10.0-windows\InputProbe.Tests.dll
+dotnet publish src\InputProbe.App -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=none -o dist
+```
+
+The resulting `dist\InputProbe.exe` (~0.4 MB) needs the .NET Desktop Runtime 10. For a build without that dependency, replace `--self-contained false` with `--self-contained true` (~70 MB).
+
+`InputProbe.Tests.dll capture-smoke 10` runs the real capture for 10 seconds and prints what arrived (for manual checks).
+
+## Layout
+
+```
+src/InputProbe.Core    capture (Raw Input, XInput), analysis, export, RU/EN texts and guides
+src/InputProbe.App     WinForms interface
+tests/InputProbe.Tests analysis and Raw Input parsing tests on synthetic data
+```
+
+## License
+
+MIT — see [LICENSE](LICENSE).
