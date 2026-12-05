@@ -3,6 +3,8 @@ using System.Reflection;
 using System.Text.Json;
 using InputProbe.Core.Capture;
 using InputProbe.Core.Export;
+using InputProbe.Core.History;
+using InputProbe.App.Ui;
 using InputProbe.Core.Localization;
 
 namespace InputProbe.App;
@@ -16,6 +18,30 @@ public sealed class AppServices : IDisposable
     public IReadOnlyList<DeviceInfo> Devices { get; private set; } = Array.Empty<DeviceInfo>();
     public IntPtr LastMovedMouse { get; private set; }
     public event Action? DevicesChanged;
+
+    /// <summary>Local run history (on this PC only). Off → finished runs are not saved.</summary>
+    public HistoryStore History { get; } = new(HistoryStore.DefaultFolder);
+    public static bool HistoryEnabled { get; set; } = true;
+    public event Action? HistoryChanged;
+
+    private readonly Dictionary<IntPtr, HidGamepadDecoder?> _hid = new();
+
+    /// <summary>The HID decoder of a controller (created once per device; null if its sticks cannot be read).</summary>
+    public HidGamepadDecoder? HidDecoder(IntPtr device)
+    {
+        if (!_hid.TryGetValue(device, out var d)) _hid[device] = d = HidGamepadDecoder.Create(device);
+        return d;
+    }
+
+    /// <summary>Saves a finished run to History if it is on. Returns true when saved.</summary>
+    public bool Record(ExportHeader header, object result)
+    {
+        if (!HistoryEnabled) return false;
+        try { History.Add(header, result); HistoryChanged?.Invoke(); return true; }
+        catch { return false; }
+    }
+
+    public void NotifyHistoryChanged() => HistoryChanged?.Invoke();
 
     private readonly Dictionary<IntPtr, Queue<long>> _live = new();
     private readonly SynchronizationContext _ui;
@@ -64,22 +90,25 @@ public sealed class AppServices : IDisposable
     }
 
     public ExportHeader Header(string test, DeviceInfo? device, string? deviceLabel = null) => new(
-        "InputProbe", Version, test, DateTimeOffset.Now,
+        "InputProbe", Version, test, DateTimeOffset.UtcNow, // UTC: exported files must not reveal the time zone
         device?.Name ?? deviceLabel ?? "", device?.VidPid ?? "", device?.Connection.ToString() ?? "",
         Environment.OSVersion.VersionString);
 
     // ---------- settings: the only file InputProbe writes on its own ----------
     private static string SettingsPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "InputProbe", "settings.json");
 
-    private sealed record Settings(string Lang);
+    private sealed record Settings(string Lang, bool? History = null, string? Theme = null);
 
     public static void LoadSettings()
     {
+        Theme.Set(ThemeMode.System);
         try
         {
             if (!File.Exists(SettingsPath)) return;
             var s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(SettingsPath));
             if (s != null && Enum.TryParse<Lang>(s.Lang, out var lang)) L.Current = lang;
+            if (s?.History is bool h) HistoryEnabled = h;
+            if (s?.Theme != null && Enum.TryParse<ThemeMode>(s.Theme, out var t)) Theme.Set(t);
         }
         catch { /* defaults */ }
     }
@@ -89,7 +118,7 @@ public sealed class AppServices : IDisposable
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
-            File.WriteAllText(SettingsPath, JsonSerializer.Serialize(new Settings(L.Current.ToString())));
+            File.WriteAllText(SettingsPath, JsonSerializer.Serialize(new Settings(L.Current.ToString(), HistoryEnabled, Theme.Mode.ToString())));
         }
         catch { /* not important */ }
     }

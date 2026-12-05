@@ -12,7 +12,7 @@ public sealed class ClicksPage : PageBase
     private readonly ComboBox _duration = UiKit.Combo(120);
     private readonly Label _lDuration = UiKit.Text(), _lThreshold = UiKit.Text();
     private readonly NumericUpDown _threshold = new() { Minimum = 5, Maximum = 120, Value = 30, Width = 60 };
-    private readonly Button _start, _save;
+    private readonly Button _start, _save, _report;
     private readonly HelpPanel _howto = new("help.clicks.sum", "help.clicks.body");
     private readonly Label _status = UiKit.Text("", UiKit.Medium);
     private readonly Label _summary = UiKit.Text("", UiKit.Big);
@@ -33,6 +33,7 @@ public sealed class ClicksPage : PageBase
     {
         _start = UiKit.Button("", (_, _) => StartStop());
         _save = UiKit.Button("", (_, _) => Save());
+        _report = ReportButton(() => CopyReport(Current(), _status));
         _area.Controls.Add(_areaText);
         _table.Dock = DockStyle.Top;
         _table.Height = 160;
@@ -43,7 +44,7 @@ public sealed class ClicksPage : PageBase
         Controls.Add(_area);
         Controls.Add(UiKit.Row(_status));
         Controls.Add(_howto);
-        Controls.Add(UiKit.Row(_lDuration, _duration, _lThreshold, _threshold, _start, _save));
+        Controls.Add(UiKit.Row(_lDuration, _duration, _lThreshold, _threshold, _start, _save, _report));
         ApplyLanguage();
     }
 
@@ -54,6 +55,7 @@ public sealed class ClicksPage : PageBase
         _lDuration.Text = L.T("ui.duration");
         _lThreshold.Text = L.T("ui.threshold");
         _save.Text = L.T("ui.save");
+        _report.Text = L.T("ui.report");
         _howto.ApplyLanguage();
         _areaText.Text = L.T("ck.area");
         UiKit.Localize(_table);
@@ -67,6 +69,7 @@ public sealed class ClicksPage : PageBase
         _start.Text = _state == RecState.Idle ? L.T("ui.start") : L.T("ui.stop");
         _duration.Enabled = _threshold.Enabled = _state == RecState.Idle;
         _save.Enabled = _state == RecState.Idle && _result != null && _result.TotalPresses > 0;
+        _report.Enabled = _save.Enabled;
         if (_state == RecState.Idle && _result == null) _status.Text = L.T("ui.ready");
     }
 
@@ -129,6 +132,7 @@ public sealed class ClicksPage : PageBase
         _status.ForeColor = UiKit.Muted;
         UpdateButtons();
         Render();
+        if (_save.Enabled) SaveToHistory(Current(), _status);
     }
 
     private void Render()
@@ -152,10 +156,12 @@ public sealed class ClicksPage : PageBase
         _notes.Show(_result.Notes);
     }
 
+    private (ExportHeader, object)? Current() => _result == null ? null : (S.Header("mouse-clicks", S.Find(_clickDevice), "mouse"), _result);
+
     private void Save()
     {
         if (_result == null) return;
-        var path = UiKit.SaveDialog(this, "clicks", ResultExporter.ToJson(S.Header("mouse-clicks", S.Find(_clickDevice), "mouse"), _result));
+        var path = UiKit.SaveDialog(this, "clicks", ResultExporter.ToJson(Current()!.Value.Item1, _result));
         if (path != null) _status.Text = L.F("ui.saved", path);
     }
 }
@@ -166,7 +172,7 @@ public sealed class KeyboardPage : PageBase
     private readonly ComboBox _duration = UiKit.Combo(120);
     private readonly Label _lDuration = UiKit.Text(), _lThreshold = UiKit.Text();
     private readonly NumericUpDown _threshold = new() { Minimum = 5, Maximum = 120, Value = 30, Width = 60 };
-    private readonly Button _start, _save;
+    private readonly Button _start, _save, _report;
     private readonly HelpPanel _howto = new("help.keyboard.sum", "help.keyboard.body");
     private readonly Label _status = UiKit.Text("", UiKit.Medium);
     private readonly TextBox _typeHere = new() { Dock = DockStyle.Top, Height = 70, Multiline = true, Font = UiKit.Medium, ShortcutsEnabled = false };
@@ -187,6 +193,7 @@ public sealed class KeyboardPage : PageBase
     {
         _start = UiKit.Button("", (_, _) => StartStop());
         _save = UiKit.Button("", (_, _) => Save());
+        _report = ReportButton(() => CopyReport(Current(), _status));
         _table.Dock = DockStyle.Top;
         _table.Height = 200;
 
@@ -197,7 +204,7 @@ public sealed class KeyboardPage : PageBase
         Controls.Add(_typeHere);
         Controls.Add(UiKit.Row(_status));
         Controls.Add(_howto);
-        Controls.Add(UiKit.Row(_lDuration, _duration, _lThreshold, _threshold, _start, _save));
+        Controls.Add(UiKit.Row(_lDuration, _duration, _lThreshold, _threshold, _start, _save, _report));
         ApplyLanguage();
     }
 
@@ -208,6 +215,7 @@ public sealed class KeyboardPage : PageBase
         _lDuration.Text = L.T("ui.duration");
         _lThreshold.Text = L.T("ui.threshold");
         _save.Text = L.T("ui.save");
+        _report.Text = L.T("ui.report");
         _howto.ApplyLanguage();
         _typeHere.PlaceholderText = L.T("kb.typehere");
         UiKit.Localize(_table);
@@ -221,6 +229,7 @@ public sealed class KeyboardPage : PageBase
         _start.Text = _state == RecState.Idle ? L.T("ui.start") : L.T("ui.stop");
         _duration.Enabled = _threshold.Enabled = _state == RecState.Idle;
         _save.Enabled = _state == RecState.Idle && _result != null && _result.Switches.TotalPresses > 0;
+        _report.Enabled = _save.Enabled;
         if (_state == RecState.Idle && _result == null) _status.Text = L.T("ui.ready");
     }
 
@@ -298,6 +307,7 @@ public sealed class KeyboardPage : PageBase
         _status.ForeColor = UiKit.Muted;
         UpdateButtons();
         Render();
+        if (_save.Enabled) SaveToHistory(Current(), _status);
     }
 
     private void Render()
@@ -322,10 +332,12 @@ public sealed class KeyboardPage : PageBase
         _notes.Show(_result.Notes);
     }
 
+    private (ExportHeader, object)? Current() => _result == null ? null : (S.Header("keyboard", null, "keyboard"), _result);
+
     private void Save()
     {
         if (_result == null) return;
-        var path = UiKit.SaveDialog(this, "keyboard", ResultExporter.ToJson(S.Header("keyboard", null, "keyboard"), _result));
+        var path = UiKit.SaveDialog(this, "keyboard", ResultExporter.ToJson(Current()!.Value.Item1, _result));
         if (path != null) _status.Text = L.F("ui.saved", path);
     }
 }

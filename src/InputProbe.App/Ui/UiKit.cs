@@ -10,11 +10,13 @@ public static class UiKit
     public static readonly Font Big = new("Segoe UI Semibold", 20f);
     public static readonly Font Medium = new("Segoe UI", 11f);
 
-    public static readonly Color Good = Color.FromArgb(22, 128, 61);
-    public static readonly Color Warn = Color.FromArgb(180, 100, 0);
-    public static readonly Color Bad = Color.FromArgb(200, 30, 30);
-    public static readonly Color Muted = Color.FromArgb(90, 96, 110);
-    public static readonly Color Accent = Color.FromArgb(37, 99, 235);
+    // Colours follow the current theme (see Theme).
+    public static Color Good => Theme.P.Good;
+    public static Color Warn => Theme.P.Warn;
+    public static Color Bad => Theme.P.Bad;
+    public static Color Muted => Theme.P.Muted;
+    public static Color Accent => Theme.P.Accent;
+    public static Color TextColor => Theme.P.Text;
 
     public static Color For(NoteLevel level) => level switch
     {
@@ -28,7 +30,7 @@ public static class UiKit
 
     public static Label Text(string text = "", Font? font = null, Color? color = null) => new()
     {
-        Text = text, AutoSize = true, Font = font ?? Base, ForeColor = color ?? SystemColors.ControlText,
+        Text = text, AutoSize = true, Font = font ?? Base, ForeColor = color ?? TextColor,
         Margin = new Padding(3, 6, 3, 3), UseMnemonic = false,
     };
 
@@ -62,6 +64,21 @@ public static class UiKit
     {
         var lv = new ListView { View = View.Details, FullRowSelect = true, GridLines = true, Font = Base, HeaderStyle = ColumnHeaderStyle.Nonclickable };
         foreach (var (key, w) in columns) lv.Columns.Add(new ColumnHeader { Tag = key, Width = w });
+        // Headers are painted here so they follow the theme; rows keep the default drawing.
+        lv.OwnerDraw = true;
+        lv.DrawItem += (_, e) => e.DrawDefault = true;
+        lv.DrawSubItem += (_, e) => e.DrawDefault = true;
+        lv.DrawColumnHeader += (_, e) =>
+        {
+            using var back = new SolidBrush(Theme.P.Surface);
+            e.Graphics.FillRectangle(back, e.Bounds);
+            using var line = new Pen(Theme.P.Border);
+            e.Graphics.DrawLine(line, e.Bounds.Right - 1, e.Bounds.Top, e.Bounds.Right - 1, e.Bounds.Bottom);
+            e.Graphics.DrawLine(line, e.Bounds.Left, e.Bounds.Bottom - 1, e.Bounds.Right, e.Bounds.Bottom - 1);
+            var r = new Rectangle(e.Bounds.X + 4, e.Bounds.Y, e.Bounds.Width - 6, e.Bounds.Height);
+            TextRenderer.DrawText(e.Graphics, e.Header?.Text ?? "", Bold, r, Theme.P.Text,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        };
         return lv;
     }
 
@@ -95,7 +112,7 @@ public sealed class NotesView : RichTextBox
     {
         ReadOnly = true;
         BorderStyle = BorderStyle.None;
-        BackColor = SystemColors.Window;
+        BackColor = Theme.P.Back;
         Font = UiKit.Base;
         ScrollBars = RichTextBoxScrollBars.Vertical;
         DetectUrls = false;

@@ -6,59 +6,101 @@ using InputProbe.Core.Capture;
 
 namespace InputProbe.App.Ui;
 
-/// <summary>Scatter of every interval over time, rendered into a bitmap (hundreds of thousands of points).</summary>
+/// <summary>
+/// Scatter of every interval over time, rendered into a bitmap (hundreds of thousands of points).
+/// Wheel zooms the time axis around the cursor, dragging pans, double-click resets. The longest gap is marked.
+/// </summary>
 public sealed class IntervalChart : Control
 {
     private DeliveryResult? _data;
     private Bitmap? _cache;
+    private double _x0, _x1;          // visible time window, s
+    private int _dragX = -1;
+    private double _dragX0, _dragX1;
     private const int PadL = 56, PadR = 10, PadT = 8, PadB = 24;
 
     public IntervalChart()
     {
         DoubleBuffered = true;
         SetStyle(ControlStyles.ResizeRedraw | ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
-        BackColor = Color.White;
+        BackColor = Theme.P.ChartBack;
         Font = new Font("Segoe UI", 8.25f);
     }
 
     public void SetData(DeliveryResult? data)
     {
         _data = data;
-        _cache?.Dispose();
-        _cache = null;
-        Invalidate();
+        _x0 = 0;
+        _x1 = data == null ? 1 : Math.Max(data.DurationS, 0.001);
+        Invalidate(true);
     }
 
-    protected override void OnResize(EventArgs e)
+    public new void Invalidate(bool dropCache)
     {
-        _cache?.Dispose();
-        _cache = null;
-        base.OnResize(e);
+        if (dropCache) { _cache?.Dispose(); _cache = null; }
+        base.Invalidate();
+    }
+
+    protected override void OnResize(EventArgs e) { Invalidate(true); base.OnResize(e); }
+
+    protected override void OnMouseWheel(MouseEventArgs e)
+    {
+        if (_data == null) return;
+        int w = Width - PadL - PadR;
+        double full = Math.Max(_data.DurationS, 0.001);
+        double at = _x0 + Math.Clamp((e.X - PadL) / (double)Math.Max(1, w), 0, 1) * (_x1 - _x0);
+        double factor = e.Delta > 0 ? 0.7 : 1 / 0.7;
+        double span = Math.Clamp((_x1 - _x0) * factor, Math.Min(0.005, full), full);
+        double left = at - (at - _x0) / (_x1 - _x0) * span;
+        _x0 = Math.Clamp(left, 0, full - span);
+        _x1 = _x0 + span;
+        Invalidate(true);
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e) { if (e.Button == MouseButtons.Left) { _dragX = e.X; _dragX0 = _x0; _dragX1 = _x1; Focus(); } base.OnMouseDown(e); }
+    protected override void OnMouseUp(MouseEventArgs e) { _dragX = -1; base.OnMouseUp(e); }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        if (_dragX >= 0 && _data != null)
+        {
+            int w = Width - PadL - PadR;
+            double full = Math.Max(_data.DurationS, 0.001), span = _dragX1 - _dragX0;
+            double shift = -(e.X - _dragX) / (double)Math.Max(1, w) * span;
+            _x0 = Math.Clamp(_dragX0 + shift, 0, full - span);
+            _x1 = _x0 + span;
+            Invalidate(true);
+        }
+        base.OnMouseMove(e);
+    }
+
+    protected override void OnDoubleClick(EventArgs e)
+    {
+        if (_data != null) { _x0 = 0; _x1 = Math.Max(_data.DurationS, 0.001); Invalidate(true); }
+        base.OnDoubleClick(e);
     }
 
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
-        g.Clear(BackColor);
+        g.Clear(Theme.P.ChartBack);
         int w = Width - PadL - PadR, h = Height - PadT - PadB;
+        using var axis = new Pen(Theme.P.ChartGrid);
         if (_data == null || _data.TimeS.Length < 2 || w < 20 || h < 20)
         {
-            using var pen = new Pen(Color.Gainsboro);
-            g.DrawRectangle(pen, PadL, PadT, Math.Max(1, w), Math.Max(1, h));
+            g.DrawRectangle(axis, PadL, PadT, Math.Max(1, w), Math.Max(1, h));
             return;
         }
         var d = _data;
         double T = d.PeriodUs;
         double yMax = Math.Max(3 * T, Math.Min(Math.Max(d.P999Us * 1.3, 3 * T), 12 * T));
-        double xMax = Math.Max(d.DurationS, 0.001);
 
-        _cache ??= Render(d, w, h, yMax, xMax);
+        _cache ??= Render(d, w, h, yMax, _x0, _x1);
         g.DrawImageUnscaled(_cache, PadL, PadT);
 
-        using var axis = new Pen(Color.Silver);
-        using var dash = new Pen(Color.FromArgb(120, 37, 99, 235)) { DashStyle = DashStyle.Dash };
+        using var dash = new Pen(Color.FromArgb(140, Theme.P.Accent)) { DashStyle = DashStyle.Dash };
         g.DrawRectangle(axis, PadL, PadT, w, h);
-        using var brush = new SolidBrush(Color.DimGray);
+        using var brush = new SolidBrush(Theme.P.Muted);
         for (int k = 0; k <= (int)(yMax / T); k++)
         {
             if (yMax / T > 8 && k % 2 == 1) continue;
@@ -66,34 +108,59 @@ public sealed class IntervalChart : Control
             if (k == 1) g.DrawLine(dash, PadL, y, PadL + w, y);
             g.DrawString($"{k * T:0}", Font, brush, 2, y - 7);
         }
-        double step = xMax <= 6 ? 1 : xMax <= 15 ? 2 : 5;
-        for (double s = 0; s <= xMax + 1e-9; s += step)
+        double span = _x1 - _x0;
+        double step = NiceStep(span / 8);
+        for (double s = Math.Ceiling(_x0 / step) * step; s <= _x1 + 1e-9; s += step)
         {
-            int x = PadL + (int)(s / xMax * w);
-            g.DrawString($"{s:0} s", Font, brush, x - 8, PadT + h + 4);
+            int x = PadL + (int)((s - _x0) / span * w);
+            g.DrawString(step < 1 ? $"{s:0.###} s" : $"{s:0} s", Font, brush, x - 10, PadT + h + 4);
+        }
+
+        // Longest gap marker.
+        if (d.LongestGapUs > 0 && d.LongestGapAtS >= _x0 && d.LongestGapAtS <= _x1)
+        {
+            int x = PadL + (int)((d.LongestGapAtS - _x0) / span * w);
+            using var red = new Pen(Color.FromArgb(200, Theme.P.Bad), 1.5f) { DashStyle = DashStyle.Dot };
+            g.DrawLine(red, x, PadT, x, PadT + h);
+            using var rb = new SolidBrush(Theme.P.Bad);
+            string label = $"{d.LongestGapUs / 1000:0.00} ms";
+            var size = g.MeasureString(label, Font);
+            float lx = Math.Min(x + 4, PadL + w - size.Width - 2);
+            g.DrawString(label, Font, rb, lx, PadT + 2);
         }
     }
 
-    private static Bitmap Render(DeliveryResult d, int w, int h, double yMax, double xMax)
+    private static double NiceStep(double raw)
+    {
+        if (raw <= 0) return 1;
+        double mag = Math.Pow(10, Math.Floor(Math.Log10(raw)));
+        double n = raw / mag;
+        return (n < 1.5 ? 1 : n < 3.5 ? 2 : n < 7.5 ? 5 : 10) * mag;
+    }
+
+    private static Bitmap Render(DeliveryResult d, int w, int h, double yMax, double x0, double x1)
     {
         var bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
         var px = new int[w * h];
-        int white = Color.White.ToArgb();
-        Array.Fill(px, white);
-        int cOn = Color.FromArgb(22, 150, 70).ToArgb();
-        int cLate = Color.FromArgb(220, 30, 30).ToArgb();
-        int cSlow = Color.FromArgb(170, 170, 175).ToArgb();
-        int cBatch = Color.FromArgb(37, 99, 235).ToArgb();
+        int back = Theme.P.ChartBack.ToArgb();
+        Array.Fill(px, back);
+        int cOn = Theme.P.Good.ToArgb();
+        int cLate = Theme.P.Bad.ToArgb();
+        int cSlow = (Theme.IsDark ? Color.FromArgb(95, 98, 105) : Color.FromArgb(170, 170, 175)).ToArgb();
+        int cBatch = Theme.P.Accent.ToArgb();
+        double span = Math.Max(1e-9, x1 - x0);
 
         // Draw quiet classes first so problems stay on top.
         foreach (var pass in new[] { IntervalClass.SlowGap, IntervalClass.OnTime, IntervalClass.Batched, IntervalClass.Late })
         {
             int color = pass switch { IntervalClass.OnTime => cOn, IntervalClass.Late => cLate, IntervalClass.Batched => cBatch, _ => cSlow };
-            bool big = pass == IntervalClass.Late;
+            bool big = pass == IntervalClass.Late || span < 0.5;
             for (int i = 1; i < d.TimeS.Length; i++)
             {
                 if (d.Classes[i] != pass) continue;
-                int x = (int)(d.TimeS[i] / xMax * (w - 1));
+                double t = d.TimeS[i];
+                if (t < x0 || t > x1) continue;
+                int x = (int)((t - x0) / span * (w - 1));
                 double v = pass == IntervalClass.Batched ? 0 : d.IntervalUs[i];
                 int y = h - 1 - (int)(Math.Min(v, yMax) / yMax * (h - 1));
                 Plot(px, w, h, x, y, color, big);
@@ -117,6 +184,75 @@ public sealed class IntervalChart : Control
     }
 }
 
+/// <summary>Histogram of intervals in periods (0…3 T in 0.05 T bins, plus an overflow bin), log-scaled counts.</summary>
+public sealed class HistogramChart : Control
+{
+    public const int Bins = 60;
+    private int[] _counts = new int[Bins + 1];
+    private const int PadL = 56, PadR = 10, PadT = 8, PadB = 24;
+
+    public HistogramChart()
+    {
+        DoubleBuffered = true;
+        SetStyle(ControlStyles.ResizeRedraw, true);
+        Font = new Font("Segoe UI", 8.25f);
+    }
+
+    public void SetData(DeliveryResult? d)
+    {
+        _counts = d == null ? new int[Bins + 1] : Count(d);
+        Invalidate();
+    }
+
+    /// <summary>Bins non-batched intervals by their length in periods; the last bin holds everything ≥ 3 T.</summary>
+    public static int[] Count(DeliveryResult d)
+    {
+        var c = new int[Bins + 1];
+        for (int i = 1; i < d.IntervalUs.Length; i++)
+        {
+            if (d.Classes[i] == IntervalClass.Batched) continue;
+            double r = d.IntervalUs[i] / d.PeriodUs;
+            int b = (int)Math.Floor(r / 0.05);
+            c[Math.Clamp(b, 0, Bins)]++;
+        }
+        return c;
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.Clear(Theme.P.ChartBack);
+        int w = Width - PadL - PadR, h = Height - PadT - PadB;
+        using var axis = new Pen(Theme.P.ChartGrid);
+        g.DrawRectangle(axis, PadL, PadT, Math.Max(1, w), Math.Max(1, h));
+        int max = _counts.Max();
+        if (max == 0 || w < 20 || h < 20) return;
+        double logMax = Math.Log10(max + 1);
+        float bw = w / (float)(Bins + 1);
+        for (int i = 0; i <= Bins; i++)
+        {
+            if (_counts[i] == 0) continue;
+            float bh = (float)(Math.Log10(_counts[i] + 1) / logMax * h);
+            double center = (i + 0.5) * 0.05;
+            Color col = i == Bins || center > 1.5 ? Theme.P.Bad : center < 0.5 ? Theme.P.Accent : Theme.P.Good;
+            using var b = new SolidBrush(col);
+            g.FillRectangle(b, PadL + i * bw + 1, PadT + h - bh, Math.Max(1, bw - 2), bh);
+        }
+        using var brush = new SolidBrush(Theme.P.Muted);
+        foreach (double t in new[] { 0.0, 0.5, 1.0, 1.5, 2.0, 2.5 })
+        {
+            float x = PadL + (float)(t / 0.05) * bw;
+            g.DrawString($"{t:0.0}T", Font, brush, x - 8, PadT + h + 4);
+        }
+        g.DrawString("≥3T", Font, brush, PadL + Bins * bw - 6, PadT + h + 4);
+        g.DrawString($"{max}", Font, brush, 2, PadT - 2);
+        g.DrawString("1", Font, brush, 2, PadT + h - 12);
+        using var dash = new Pen(Color.FromArgb(140, Theme.P.Accent)) { DashStyle = DashStyle.Dash };
+        float x1 = PadL + (float)(1.0 / 0.05) * bw;
+        g.DrawLine(dash, x1, PadT, x1, PadT + h);
+    }
+}
+
 /// <summary>Draws mouse strokes as paths, each in its own colour, scaled to fit.</summary>
 public sealed class PathChart : Control
 {
@@ -127,7 +263,7 @@ public sealed class PathChart : Control
     {
         DoubleBuffered = true;
         SetStyle(ControlStyles.ResizeRedraw, true);
-        BackColor = Color.White;
+        BackColor = Theme.P.ChartBack;
     }
 
     public void SetStrokes(IReadOnlyList<MotionReportsSlice> strokes)
@@ -146,8 +282,8 @@ public sealed class PathChart : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
-        g.Clear(BackColor);
-        using (var border = new Pen(Color.Gainsboro)) g.DrawRectangle(border, 0, 0, Width - 1, Height - 1);
+        g.Clear(Theme.P.ChartBack);
+        using (var border = new Pen(Theme.P.ChartGrid)) g.DrawRectangle(border, 0, 0, Width - 1, Height - 1);
         if (_paths.Count == 0) return;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         // Stack strokes vertically so back-and-forth passes don't overlap.
@@ -190,12 +326,16 @@ public sealed class PadView : Control
     {
         DoubleBuffered = true;
         SetStyle(ControlStyles.ResizeRedraw, true);
-        BackColor = Color.White;
+        BackColor = Theme.P.ChartBack;
         Font = new Font("Segoe UI", 8.25f);
     }
 
     [System.ComponentModel.Browsable(false), System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public bool HasState { get; set; }
+
+    /// <summary>Buttons are HID button numbers, not Xbox names.</summary>
+    [System.ComponentModel.Browsable(false), System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public bool GenericButtons { get; set; }
 
     public void SetState(PadState s)
     {
@@ -210,7 +350,7 @@ public sealed class PadView : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
-        g.Clear(BackColor);
+        g.Clear(Theme.P.ChartBack);
         g.SmoothingMode = SmoothingMode.AntiAlias;
         int size = Math.Min(Height - 40, (Width - 120) / 2);
         if (size < 40) return;
@@ -220,14 +360,17 @@ public sealed class PadView : Control
         DrawStick(g, r, _trail.Select(t => t.R), _rangeR, "R");
         DrawTrigger(g, new Rectangle(r.Right + 20, 10, 18, size), _s.LeftTrigger, "LT");
         DrawTrigger(g, new Rectangle(r.Right + 55, 10, 18, size), _s.RightTrigger, "RT");
-        using var b = new SolidBrush(Color.DimGray);
-        g.DrawString(HasState ? "Buttons: " + ButtonNames(_s.Buttons) : "—", Font, b, 10, size + 16);
+        using var b = new SolidBrush(Theme.P.Muted);
+        string names = GenericButtons
+            ? string.Join(" ", Enumerable.Range(0, 16).Where(i => (_s.Buttons & (1 << i)) != 0).Select(i => (i + 1).ToString())) is var n && n.Length > 0 ? n : "—"
+            : ButtonNames(_s.Buttons);
+        g.DrawString(HasState ? "Buttons: " + names : "—", Font, b, 10, size + 16);
     }
 
     private void DrawStick(Graphics g, Rectangle box, IEnumerable<PointF> trail, double[]? range, string label)
     {
-        using var border = new Pen(Color.Silver);
-        using var cross = new Pen(Color.Gainsboro);
+        using var border = new Pen(Theme.P.ChartGrid);
+        using var cross = new Pen(Theme.P.ChartGrid);
         g.DrawEllipse(border, box);
         g.DrawLine(cross, box.Left, box.Top + box.Height / 2, box.Right, box.Top + box.Height / 2);
         g.DrawLine(cross, box.Left + box.Width / 2, box.Top, box.Left + box.Width / 2, box.Bottom);
@@ -255,18 +398,18 @@ public sealed class PadView : Control
             using var dot = new SolidBrush(Color.FromArgb(37, 99, 235));
             g.FillEllipse(dot, cx + p.X * rad - 5, cy - p.Y * rad - 5, 10, 10);
         }
-        using var lb = new SolidBrush(Color.DimGray);
+        using var lb = new SolidBrush(Theme.P.Muted);
         g.DrawString(label, Font, lb, box.Left, box.Top);
     }
 
     private void DrawTrigger(Graphics g, Rectangle box, byte value, string label)
     {
-        using var border = new Pen(Color.Silver);
+        using var border = new Pen(Theme.P.ChartGrid);
         g.DrawRectangle(border, box);
         int fill = (int)(value / 255.0 * box.Height);
         using var b = new SolidBrush(Color.FromArgb(22, 150, 70));
         g.FillRectangle(b, box.Left + 1, box.Bottom - fill, box.Width - 1, fill);
-        using var lb = new SolidBrush(Color.DimGray);
+        using var lb = new SolidBrush(Theme.P.Muted);
         g.DrawString(label, Font, lb, box.Left - 2, box.Bottom + 2);
     }
 

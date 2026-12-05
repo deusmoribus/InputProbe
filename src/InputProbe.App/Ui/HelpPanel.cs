@@ -14,10 +14,10 @@ public sealed class HelpPanel : Panel
     private readonly LinkLabel _toggle = new() { AutoSize = true, UseMnemonic = false, Font = UiKit.Bold, LinkColor = UiKit.Accent, ActiveLinkColor = UiKit.Accent, Margin = new Padding(3, 2, 3, 4) };
     private readonly RichTextBox _body = new()
     {
-        ReadOnly = true, BorderStyle = BorderStyle.None, BackColor = Color.FromArgb(247, 249, 252), Font = UiKit.Base,
+        ReadOnly = true, BorderStyle = BorderStyle.None, BackColor = Theme.P.HelpBack, Font = UiKit.Base,
         ScrollBars = RichTextBoxScrollBars.Vertical, DetectUrls = false, TabStop = false, Dock = DockStyle.Top, Height = 300,
     };
-    private readonly Panel _bodyBox = new() { Dock = DockStyle.Top, Padding = new Padding(10, 6, 10, 6), BackColor = Color.FromArgb(247, 249, 252) };
+    private readonly Panel _bodyBox = new() { Dock = DockStyle.Top, Padding = new Padding(10, 6, 10, 6), BackColor = Theme.P.HelpBack };
     private string _summaryKey = "", _bodyKey = "";
     private static bool _expandedDefault = true;
     private bool _expanded;
@@ -76,6 +76,7 @@ public sealed class HelpPanel : Panel
 
     private void Render(string text)
     {
+        _body.BackColor = _bodyBox.BackColor = Theme.P.HelpBack;
         _body.Clear();
         var heading = new Font("Segoe UI Semibold", 10.5f);
         var term = UiKit.Bold;
@@ -91,10 +92,10 @@ public sealed class HelpPanel : Panel
                 int dash = line.IndexOf(" — ", StringComparison.Ordinal);
                 if (dash > 0)
                 {
-                    Append("•  " + line[2..dash], term, SystemColors.ControlText, 12);
-                    Append(line[dash..] + "\n", UiKit.Base, SystemColors.ControlText, 12);
+                    Append("•  " + line[2..dash], term, Theme.P.Text, 12);
+                    Append(line[dash..] + "\n", UiKit.Base, Theme.P.Text, 12);
                 }
-                else Append("•  " + line[2..] + "\n", UiKit.Base, SystemColors.ControlText, 12);
+                else Append("•  " + line[2..] + "\n", UiKit.Base, Theme.P.Text, 12);
             }
             else if (line.StartsWith("! "))
             {
@@ -102,7 +103,7 @@ public sealed class HelpPanel : Panel
             }
             else if (line.Length > 2 && char.IsDigit(line[0]) && (line[1] == '.' || (char.IsDigit(line[1]) && line[2] == '.')))
             {
-                Append(line + "\n", UiKit.Base, SystemColors.ControlText, 12);
+                Append(line + "\n", UiKit.Base, Theme.P.Text, 12);
             }
             else Append(line + "\n", UiKit.Base, UiKit.Muted, 0);
         }

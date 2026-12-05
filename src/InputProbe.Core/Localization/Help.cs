@@ -40,6 +40,10 @@ public static partial class L
 
 ## График
 Каждая точка — один интервал. Зелёные — вовремя, красные — пропуски, серые — паузы от медленного движения, синие — пачки. Пунктир — номинальный период. Ровная зелёная полоса у пунктира — идеальный результат.
+Колесо мыши приближает участок, перетаскивание сдвигает, двойной клик возвращает весь прогон. Красная пунктирная линия — Longest gap.
+
+## Histogram
+Под графиком — сколько интервалов какой длины, в периодах (T). У ровной мыши почти всё в одном узком столбике на 1,0T. Столбики около 2T, 3T — пропуски; слева от 0,5T — отчёты, пришедшие почти вместе. Высота в логарифмической шкале, чтобы были видны и редкие случаи.
 
 ! InputProbe меряет, когда отчёт пришёл в Windows. Это не задержка «клик → экран» и не то, что происходит внутри мыши.
 """,
@@ -70,6 +74,10 @@ public static partial class L
 
 ## Chart
 Each dot is one interval. Green — on time, red — gaps, grey — slow-movement pauses, blue — batches. The dashed line is the nominal period. A flat green band on the dashed line is a perfect result.
+The mouse wheel zooms in, dragging pans, double-click shows the whole run again. The red dotted line marks the longest gap.
+
+## Histogram
+Below the chart: how many intervals of each length, in periods (T). A steady mouse has almost everything in one narrow bar at 1.0T. Bars around 2T, 3T are gaps; left of 0.5T are reports that arrived almost together. Heights are logarithmic so rare cases stay visible.
 
 ! InputProbe measures when a report reached Windows. It is not click-to-screen latency and not what happens inside the mouse.
 """),
@@ -276,7 +284,7 @@ A ruler and two hard stops: e.g. two thick books on the pad. The mouse body shou
 """
 ## Источник
 • XInput — для Xbox-совместимых геймпадов и виртуальных (Steam Input, DS4Windows, ViGEm). Даёт положение стиков, курков и кнопок, поэтому работают все три теста.
-• HID — физическое устройство напрямую, в обход драйверов-эмуляторов. Только тайминг (Delivery), зато точный.
+• HID — физическое устройство напрямую, в обход драйверов-эмуляторов. Точный тайминг (Delivery), а у DualSense, DualShock 4, Switch Pro и обычных HID-геймпадов — ещё и стики с курками, прочитанные из их отчётов (best effort: какие оси куда, написано под видом стиков).
 
 ## Как измерять
 1. Подключите геймпад кабелем (для сравнения потом можно беспроводно). Выберите источник — подключённый слот XInput помечен «подключён».
@@ -296,7 +304,7 @@ A ruler and two hard stops: e.g. two thick books on the pad. The mouse body shou
 """
 ## Source
 • XInput — for Xbox-compatible pads and virtual ones (Steam Input, DS4Windows, ViGEm). Gives stick, trigger and button positions, so all three tests work.
-• HID — the physical device directly, bypassing emulator drivers. Timing only (Delivery), but exact.
+• HID — the physical device directly, bypassing emulator drivers. Exact timing (Delivery), and for DualSense, DualShock 4, Switch Pro and generic HID pads also sticks and triggers read from their reports (best effort: which axis goes where is shown under the stick view).
 
 ## How to measure
 1. Connect the pad by cable (you can compare wireless afterwards). Pick the source — a connected XInput slot is marked "connected".
@@ -328,6 +336,9 @@ A ruler and two hard stops: e.g. two thick books on the pad. The mouse body shou
 • Reports/s — сколько отчётов устройство прислало за последнюю секунду. Если быстро водить мышью, здесь будет её polling rate. Частоту клавиатуры смотрите на вкладке Keyboard.
 
 Наведите курсор на строку, чтобы увидеть системный путь устройства. Список обновляется сам при подключении и отключении.
+
+## USB map
+Ниже таблицы — дерево: USB-контроллер → хабы → устройство. Строки над деревом говорят коротко: устройство подключено к контроллеру напрямую или через хаб. Хабом Windows видит и переднюю панель корпуса, и USB-порты монитора. Для мышей с высокой частотой лучше порт напрямую на материнской плате. Bluetooth и виртуальные устройства на карте не показываются.
 """,
 """
 ## What you see here
@@ -338,6 +349,9 @@ A ruler and two hard stops: e.g. two thick books on the pad. The mouse body shou
 • Reports/s — reports received from the device during the last second. Move the mouse fast and this shows its polling rate. For the keyboard's rate use the Keyboard tab.
 
 Hover a row to see the device's system path. The list updates by itself when devices are plugged in or out.
+
+## USB map
+Below the table is a tree: USB controller → hubs → device. The lines above it say briefly whether a device is directly on the controller or behind a hub. Windows sees the case's front panel and a monitor's USB ports as hubs too. High-rate mice are best on a port directly on the motherboard. Bluetooth and virtual devices are not on the map.
 """),
     };
 }

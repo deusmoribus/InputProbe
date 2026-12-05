@@ -17,7 +17,7 @@ public sealed class GamepadPage : PageBase
 
     private readonly ComboBox _source = UiKit.Combo(360);
     private readonly Label _lSource = UiKit.Text();
-    private readonly Button _bDelivery, _bIdle, _bRange, _save;
+    private readonly Button _bDelivery, _bIdle, _bRange, _save, _report;
     private readonly HelpPanel _howto = new("help.pad.sum", "help.pad.body");
     private readonly Label _status = UiKit.Text("", UiKit.Medium);
     private readonly PadView _pad = new() { Dock = DockStyle.Top, Height = 230 };
@@ -39,6 +39,8 @@ public sealed class GamepadPage : PageBase
     private string _resultLabel = "";
     private bool[] _lastConnected = new bool[4];
     private long _lastSample;
+    private PadState _hidState;
+    private bool _hasHidState;
     private MotionStartDetector _starter = new(1);
 
     public GamepadPage(AppServices s) : base(s)
@@ -47,6 +49,7 @@ public sealed class GamepadPage : PageBase
         _bIdle = UiKit.Button("", (_, _) => Start(Test.Idle));
         _bRange = UiKit.Button("", (_, _) => Start(Test.Range));
         _save = UiKit.Button("", (_, _) => Save());
+        _report = ReportButton(() => CopyReport(CurrentRun(), _status));
 
         Controls.Add(_chart);
         Controls.Add(_notes);
@@ -55,10 +58,11 @@ public sealed class GamepadPage : PageBase
         Controls.Add(_pad);
         Controls.Add(UiKit.Row(_status));
         Controls.Add(_howto);
-        Controls.Add(UiKit.Row(_bDelivery, _bIdle, _bRange, _save));
+        Controls.Add(UiKit.Row(_bDelivery, _bIdle, _bRange, _save, _report));
         Controls.Add(UiKit.Row(_lSource, _source));
 
         S.DevicesChanged += FillSources;
+        _source.SelectedIndexChanged += (_, _) => { _hasHidState = false; if (_state == RecState.Idle && _result == null) Render(); };
         ApplyLanguage();
     }
 
@@ -71,6 +75,7 @@ public sealed class GamepadPage : PageBase
         _bIdle.Text = L.T("gp.test.idle");
         _bRange.Text = L.T("gp.test.range");
         _save.Text = L.T("ui.save");
+        _report.Text = L.T("ui.report");
         _howto.ApplyLanguage();
         FillSources();
         UpdateButtons();
@@ -99,6 +104,13 @@ public sealed class GamepadPage : PageBase
 
     private Source? Current => (_source.SelectedItem as Choice)?.Value as Source;
 
+    private string HidNote()
+    {
+        if (Current is not { Slot: < 0 } src) return "";
+        var dec = S.HidDecoder(src.Hid);
+        return dec is { Map.HasSticks: true } ? L.F("gp.hid.sticks", dec.Describe()) : L.T("gp.hid.nosticks");
+    }
+
     public override void OnShown() => S.Poller.Enabled = true;
 
     public override void OnHidden()
@@ -115,6 +127,7 @@ public sealed class GamepadPage : PageBase
         bool idle = _state == RecState.Idle;
         _bDelivery.Enabled = _bIdle.Enabled = _bRange.Enabled = _source.Enabled = idle;
         _save.Enabled = idle && _result != null;
+        _report.Enabled = _save.Enabled;
         if (idle && _result == null && !_status.Text.Contains(':')) _status.Text = L.T("ui.ready");
     }
 
@@ -122,7 +135,8 @@ public sealed class GamepadPage : PageBase
     {
         var src = Current;
         if (src == null) return;
-        if (test != Test.Delivery && src.Slot < 0) { _status.Text = L.T("gp.needxinput"); _status.ForeColor = UiKit.Warn; return; }
+        if (test != Test.Delivery && src.Slot < 0 && S.HidDecoder(src.Hid) is not { Map.HasSticks: true })
+        { _status.Text = L.T("gp.hid.nosticks"); _status.ForeColor = UiKit.Warn; return; }
         _test = test;
         _recSource = src;
         _reports.Clear(); _states.Clear(); _samples.Clear(); _starter = new MotionStartDetector(S.Freq);
@@ -145,10 +159,20 @@ public sealed class GamepadPage : PageBase
 
     public override void OnEvents(List<InputEvent> events)
     {
-        if (_state == RecState.Idle || _recSource == null || _recSource.Slot >= 0) return;
+        var src = _state != RecState.Idle ? _recSource : Current;
+        if (src == null || src.Slot >= 0) return;
+        var dec = S.HidDecoder(src.Hid);
         foreach (var e in events)
         {
-            if (e.Kind != InputKind.Hid || e.Device != _recSource.Hid) continue;
+            if (e.Kind != InputKind.Hid || e.Device != src.Hid) continue;
+            // Sticks of a HID pad come from its own reports (DualSense, Switch Pro, generic pads).
+            if (dec != null && e.HidData != null && dec.Decode(e.HidData) is { } st)
+            {
+                _hidState = st;
+                _hasHidState = true;
+                if (_state == RecState.Recording && _test != Test.Delivery) _states.Add(st);
+            }
+            if (_state == RecState.Idle || _test != Test.Delivery) continue;
             if (_state == RecState.Waiting) { if (!_starter.Feed(e.Ticks)) continue; _state = RecState.Recording; _recStart = e.Ticks; }
             _reports.Add(new TimedReport(e.Ticks, e.Batched, -1));
         }
@@ -164,7 +188,14 @@ public sealed class GamepadPage : PageBase
         if (src != null && src.Slot >= 0 && S.Poller.IsConnected(src.Slot))
         {
             _pad.HasState = true;
+            _pad.GenericButtons = false;
             _pad.SetState(S.Poller.Latest(src.Slot));
+        }
+        else if (src != null && src.Slot < 0 && _hasHidState)
+        {
+            _pad.HasState = true;
+            _pad.GenericButtons = true;
+            _pad.SetState(_hidState);
         }
         else if (_pad.HasState) { _pad.HasState = false; _pad.Invalidate(); }
 
@@ -187,6 +218,11 @@ public sealed class GamepadPage : PageBase
                 _lastSample = Now;
                 _states.Add(S.Poller.Latest(_recSource.Slot));
             }
+        }
+        else if (_test != Test.Delivery && _hasHidState && Now - _lastSample > S.Freq / 60)
+        {
+            _lastSample = Now; // some HID pads also stop reporting at rest
+            _states.Add(_hidState);
         }
 
         if (_state == RecState.Recording)
@@ -217,6 +253,7 @@ public sealed class GamepadPage : PageBase
         _status.ForeColor = UiKit.Muted;
         UpdateButtons();
         Render();
+        if (_result is not DeliveryResult { Status: DeliveryStatus.Invalid }) SaveToHistory(CurrentRun(), _status);
     }
 
     private void Render()
@@ -248,18 +285,26 @@ public sealed class GamepadPage : PageBase
                 break;
             default:
                 _headline.Text = "";
-                _detail.Text = S.Devices.Any(d => d.IsGameController) || Enumerable.Range(0, 4).Any(S.Poller.IsConnected) ? "" : L.T("gp.none");
+                _detail.Text = S.Devices.Any(d => d.IsGameController) || Enumerable.Range(0, 4).Any(S.Poller.IsConnected) ? HidNote() : L.T("gp.none");
                 _notes.Clear();
                 break;
         }
     }
 
+    private string TestId => _resultTest switch { Test.Delivery => "controller-delivery", Test.Idle => "controller-idle", _ => "controller-range" };
+
+    private (ExportHeader, object)? CurrentRun()
+    {
+        if (_result == null) return null;
+        DeviceInfo? dev = _recSource is { Slot: < 0 } ? S.Find(_recSource.Hid) : null;
+        return (S.Header(TestId, dev, _resultLabel), _result);
+    }
+
     private void Save()
     {
         if (_result == null) return;
-        string test = _resultTest switch { Test.Delivery => "controller-delivery", Test.Idle => "controller-idle", _ => "controller-range" };
-        DeviceInfo? dev = _recSource is { Slot: < 0 } ? S.Find(_recSource.Hid) : null;
-        string json = ResultExporter.ToJson(S.Header(test, dev, _resultLabel), _result);
+        string test = TestId;
+        string json = ResultExporter.ToJson(CurrentRun()!.Value.Item1, _result);
         string? csv = _result is DeliveryResult d ? ResultExporter.DeliveryCsv(d) : null;
         var path = UiKit.SaveDialog(this, test, json, csv);
         if (path != null) _status.Text = L.F("ui.saved", path);

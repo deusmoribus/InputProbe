@@ -21,6 +21,22 @@ if (args.Length > 0 && args[0] == "capture-smoke")
     return 0;
 }
 
+// "system": prints the USB map and the Windows checks of this PC (manual check).
+if (args.Length > 0 && args[0] == "system")
+{
+    var roots = InputProbe.Core.SystemInfo.UsbTree.Build(DeviceEnumerator.List(), out var paths);
+    void Print(InputProbe.Core.SystemInfo.UsbNode n, int depth)
+    {
+        Console.WriteLine($"{new string(' ', depth * 2)}[{n.Kind}] {n.Name}");
+        foreach (var d in n.InputDevices) Console.WriteLine($"{new string(' ', depth * 2 + 2)}-> {d.Kind}: {d.Name}");
+        foreach (var c in n.Children) Print(c, depth + 1);
+    }
+    foreach (var r in roots) Print(r, 0);
+    foreach (var p in paths) Console.WriteLine($"path: {p.Device.Name} | {p.Controller} | hubs {p.ExternalHubs}");
+    foreach (var c in InputProbe.Core.SystemInfo.SystemChecks.Run()) Console.WriteLine($"check: {c.Id} = {c.Value} ({c.Level})");
+    return 0;
+}
+
 // Minimal dependency-free test runner: every public static void method of Tests is a test.
 int passed = 0, failed = 0;
 foreach (var m in typeof(Tests).GetMethods(BindingFlags.Public | BindingFlags.Static).OrderBy(m => m.Name))
@@ -415,16 +431,122 @@ public static class Tests
             Assert.True(!string.IsNullOrWhiteSpace(v.Ru) && !string.IsNullOrWhiteSpace(v.En), "empty text for " + k);
     }
 
+    // ---------- 0.2: history, report, USB map, HID sticks ----------
+    public static void History_SaveListCompareDelete()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "inputprobe-test-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new InputProbe.Core.History.HistoryStore(dir);
+            var h = new ExportHeader("InputProbe", "0.2.0", "mouse-delivery", DateTimeOffset.UtcNow, "Test mouse", "1234:5678", "Usb", "Windows");
+            var worse = DeliveryAnalyzer.Analyze(Steady(1000, 5).Where((_, i) => i % 50 != 25).ToList(), F);
+            var better = DeliveryAnalyzer.Analyze(Steady(1000, 5), F);
+            var a = store.Add(h, worse);
+            Thread.Sleep(20);
+            var b = store.Add(h, better);
+            var list = store.List();
+            Assert.True(list.Count == 2 && list[0].Id == b.Id, "listed newest first");
+            Assert.True(!File.ReadAllText(Directory.GetFiles(dir)[0]).Contains("IntervalUs"), "series not stored");
+            var rows = InputProbe.Core.History.HistoryStore.Compare(list[1], list[0]);
+            var score = rows.Single(r => r.Name == "Delivery score");
+            Assert.True(score.Verdict == 1 && score.Delta > 0, "score improved");
+            Assert.True(rows.Single(r => r.Name == "Missed slots").Verdict == 1, "fewer missed slots is better");
+            Assert.True(rows.Single(r => r.Name == "Report rate").Verdict == 0, "rate is not rated");
+            store.Delete(a.Id);
+            Assert.True(store.List().Count == 1, "deleted");
+            Assert.True(store.Clear() == 1 && store.List().Count == 0, "cleared");
+        }
+        finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+    }
+
+    public static void Summary_CompareDirections()
+    {
+        Assert.True(InputProbe.Core.History.Summary.Compare(InputProbe.Core.History.Better.Lower, 10, 5) == 1, "lower is better");
+        Assert.True(InputProbe.Core.History.Summary.Compare(InputProbe.Core.History.Better.CloserToZero, -1, 4) == -1, "closer to zero");
+        Assert.True(InputProbe.Core.History.Summary.Compare(InputProbe.Core.History.Better.Higher, 100, 100.2) == 0, "within 0.5% is the same");
+    }
+
+    public static void Report_HasNumbersAndNoPrivateData()
+    {
+        var r = DeliveryAnalyzer.Analyze(Steady(1000, 5), F);
+        var h = new ExportHeader("InputProbe", "0.2.0", "mouse-delivery", DateTimeOffset.UtcNow, "Test mouse", "1234:5678", "Usb", "Microsoft Windows NT 10.0.19045.0");
+        string md = MarkdownReport.Build(h, r);
+        Assert.True(md.Contains("Mouse Delivery") && md.Contains("| Delivery score | 10.0/10 |") && md.Contains("1234:5678"), "content");
+        // The repository link is public on purpose; check everything else.
+        string rest = md.Replace("https://github.com/deusmoribus/InputProbe", "");
+        Assert.True(!rest.Contains(Environment.UserName, StringComparison.OrdinalIgnoreCase)
+            && !rest.Contains(Environment.MachineName, StringComparison.OrdinalIgnoreCase) && !rest.Contains(@"\\?\"), "no user, machine or path");
+    }
+
+    public static void Usb_InstanceIdAndClassify()
+    {
+        string id = InputProbe.Core.SystemInfo.UsbTree.InstanceIdFromPath(@"\\?\HID#VID_046D&PID_C547&MI_01&Col01#8&1d1e2c&0&0000#{378de44c-56ef-11d1-bc8c-00a0c91405dd}");
+        Assert.True(id == @"HID\VID_046D&PID_C547&MI_01&Col01\8&1d1e2c&0&0000", id);
+        Assert.True(InputProbe.Core.SystemInfo.UsbTree.Classify(@"USB\ROOT_HUB30\4&1", "USBHUB3") == InputProbe.Core.SystemInfo.UsbNodeKind.RootHub, "root hub");
+        Assert.True(InputProbe.Core.SystemInfo.UsbTree.Classify(@"USB\VID_05E3&PID_0610\5&2", "USBHUB3") == InputProbe.Core.SystemInfo.UsbNodeKind.Hub, "hub");
+        Assert.True(InputProbe.Core.SystemInfo.UsbTree.Classify(@"PCI\VEN_8086&DEV_43ED\3&1", "USBXHCI") == InputProbe.Core.SystemInfo.UsbNodeKind.HostController, "controller");
+        Assert.True(InputProbe.Core.SystemInfo.UsbTree.Classify(@"USB\VID_3554&PID_F50D\6&3", "usbccgp") == InputProbe.Core.SystemInfo.UsbNodeKind.Composite, "composite");
+    }
+
+    public static void Hid_AxisMapping_DualSenseAndXbox()
+    {
+        HidAxis A(ushort u, ushort page = 1) => new(page, u, 0, 255, 8);
+        var ds = HidAxisMap.Choose(new[] { A(0x30), A(0x31), A(0x32), A(0x35), A(0x33), A(0x34) });
+        Assert.True(ds.RX!.Value.Usage == 0x32 && ds.RY!.Value.Usage == 0x35 && ds.LT!.Value.Usage == 0x33 && !ds.SharedTriggers, "DualSense: right Z/Rz, triggers Rx/Ry");
+        var xb = HidAxisMap.Choose(new[] { A(0x30), A(0x31), A(0x33), A(0x34), A(0x32) });
+        Assert.True(xb.RX!.Value.Usage == 0x33 && xb.SharedTriggers && xb.LT!.Value.Usage == 0x32, "Xbox over HID: right Rx/Ry, shared Z");
+        var none = HidAxisMap.Choose(new[] { A(0x39) });
+        Assert.True(!none.HasSticks, "hat only: no sticks");
+    }
+
+    public static void Hid_ValueCapsAndNormalize()
+    {
+        var caps = new byte[72 * 2];
+        // X: not a range, 8 bits, 0..255
+        BinaryPrimitives.WriteUInt16LittleEndian(caps.AsSpan(0), 1);
+        BinaryPrimitives.WriteUInt16LittleEndian(caps.AsSpan(18), 8);
+        BinaryPrimitives.WriteInt32LittleEndian(caps.AsSpan(40), 0);
+        BinaryPrimitives.WriteInt32LittleEndian(caps.AsSpan(44), 255);
+        BinaryPrimitives.WriteUInt16LittleEndian(caps.AsSpan(56), 0x30);
+        // Rx..Ry as a range, 16 bits signed −32768..32767
+        BinaryPrimitives.WriteUInt16LittleEndian(caps.AsSpan(72), 1);
+        caps[72 + 12] = 1;
+        BinaryPrimitives.WriteUInt16LittleEndian(caps.AsSpan(72 + 18), 16);
+        BinaryPrimitives.WriteInt32LittleEndian(caps.AsSpan(72 + 40), -32768);
+        BinaryPrimitives.WriteInt32LittleEndian(caps.AsSpan(72 + 44), 32767);
+        BinaryPrimitives.WriteUInt16LittleEndian(caps.AsSpan(72 + 56), 0x33);
+        BinaryPrimitives.WriteUInt16LittleEndian(caps.AsSpan(72 + 58), 0x34);
+        var axes = HidGamepadDecoder.ParseValueCaps(caps, 2);
+        Assert.True(axes.Count == 3 && axes[1].Usage == 0x33 && axes[2].Usage == 0x34, "range expanded");
+        Assert.Near(HidGamepadDecoder.Normalize(128, axes[0]), 0.004, 0.01, "8-bit centre");
+        Assert.Near(HidGamepadDecoder.Normalize(0xFFFF, axes[1]), 0, 0.001, "−1 as 16-bit signed is the centre");
+        Assert.Near(HidGamepadDecoder.Normalize(0x8000, axes[1]), -1, 0.001, "−32768 is the minimum");
+    }
+
+    public static void Histogram_BinsInPeriods()
+    {
+        var src = Steady(1000, 3);
+        var list = src.Where((_, i) => i % 100 != 50).ToList(); // a few 2T gaps
+        var r = DeliveryAnalyzer.Analyze(list, F);
+        var bins = new int[61];
+        for (int i = 1; i < r.IntervalUs.Length; i++)
+        {
+            if (r.Classes[i] == IntervalClass.Batched) continue;
+            bins[Math.Clamp((int)Math.Floor(r.IntervalUs[i] / r.PeriodUs / 0.05), 0, 60)]++;
+        }
+        Assert.True(bins[20] + bins[19] > 2900 && bins[40] + bins[39] >= 25, "1T peak and 2T gaps");
+    }
+
     public static void Help_EveryPageHasGuideAndGlossary()
     {
-        foreach (var page in new[] { "delivery", "dpi", "accel", "track", "clicks", "keyboard", "pad", "devices" })
+        foreach (var page in new[] { "delivery", "dpi", "accel", "track", "clicks", "keyboard", "pad", "devices", "history", "system" })
             foreach (var lang in new[] { Lang.Ru, Lang.En })
             {
                 L.Current = lang;
                 string sum = L.T($"help.{page}.sum"), body = L.T($"help.{page}.body");
                 Assert.True(!sum.StartsWith("[") && !body.StartsWith("["), $"help for {page} missing ({lang})");
                 Assert.True(body.Contains("## ") && body.Contains("• "), $"help for {page} has no headings or terms ({lang})");
-                if (page != "devices") Assert.True(body.Split('\n').Any(l => l.StartsWith("1. ")), $"help for {page} has no steps ({lang})");
+                if (page is not ("devices" or "system")) Assert.True(body.Split('\n').Any(l => l.StartsWith("1. ")), $"help for {page} has no steps ({lang})");
             }
     }
 

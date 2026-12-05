@@ -11,7 +11,7 @@ public sealed class DeliveryPage : PageBase
 {
     private readonly ComboBox _device = UiKit.Combo(330), _duration = UiKit.Combo(110), _target = UiKit.Combo(110);
     private readonly Label _lDevice = UiKit.Text(), _lDuration = UiKit.Text(), _lTarget = UiKit.Text();
-    private readonly Button _start, _save;
+    private readonly Button _start, _save, _report;
     private readonly Label _live = UiKit.Text("", UiKit.Bold, UiKit.Accent);
     private readonly HelpPanel _howto = new("help.delivery.sum", "help.delivery.body");
     private readonly Label _status = UiKit.Text("", UiKit.Medium);
@@ -21,6 +21,8 @@ public sealed class DeliveryPage : PageBase
     private readonly NotesView _notes = new() { Height = 120, Dock = DockStyle.Top };
     private readonly Label _chartCaption = UiKit.Wrap();
     private readonly IntervalChart _chart = new() { Height = 260, Dock = DockStyle.Top };
+    private readonly Label _histCaption = UiKit.Wrap();
+    private readonly HistogramChart _hist = new() { Height = 170, Dock = DockStyle.Top };
 
     private RecState _state;
     private IntPtr _recDevice;
@@ -36,8 +38,11 @@ public sealed class DeliveryPage : PageBase
         _start = UiKit.Button("", (_, _) => StartStop());
         _save = UiKit.Button("", (_, _) => Save());
         _save.Enabled = false;
+        _report = ReportButton(() => CopyReport(Current(), _status));
 
         // Docked top-to-bottom: add in reverse order.
+        Controls.Add(_hist);
+        Controls.Add(UiKit.Row(_histCaption));
         Controls.Add(_chart);
         Controls.Add(UiKit.Row(_chartCaption));
         Controls.Add(_notes);
@@ -46,7 +51,7 @@ public sealed class DeliveryPage : PageBase
         Controls.Add(UiKit.Row(_score));
         Controls.Add(UiKit.Row(_status));
         Controls.Add(_howto);
-        Controls.Add(UiKit.Row(_lDevice, _device, _lDuration, _duration, _lTarget, _target, _start, _save, _live));
+        Controls.Add(UiKit.Row(_lDevice, _device, _lDuration, _duration, _lTarget, _target, _start, _save, _report, _live));
 
         S.DevicesChanged += () => FillDevices(_device, d => d.Kind == InputKind.Mouse);
         ApplyLanguage();
@@ -60,8 +65,10 @@ public sealed class DeliveryPage : PageBase
         _lDuration.Text = L.T("ui.duration");
         _lTarget.Text = L.T("dl.target");
         _save.Text = L.T("ui.save");
+        _report.Text = L.T("ui.report");
         _howto.ApplyLanguage();
-        _chartCaption.Text = L.T("dl.chart");
+        _chartCaption.Text = L.T("dl.chart") + " " + L.T("dl.zoom");
+        _histCaption.Text = L.T("dl.hist");
         FillDevices(_device, d => d.Kind == InputKind.Mouse);
         FillDurations(_duration, new[] { 5, 10, 20, 30 }, manual: false, defaultIndex: 1);
         int keep = Math.Max(0, _target.SelectedIndex);
@@ -78,6 +85,7 @@ public sealed class DeliveryPage : PageBase
         _start.Text = _state == RecState.Idle ? L.T("ui.start") : L.T("ui.stop");
         _device.Enabled = _duration.Enabled = _target.Enabled = _state == RecState.Idle;
         _save.Enabled = _state == RecState.Idle && _result != null && _result.Status != DeliveryStatus.Invalid;
+        _report.Enabled = _save.Enabled;
         if (_state == RecState.Idle && _result == null) _status.Text = L.T("ui.ready");
     }
 
@@ -146,12 +154,13 @@ public sealed class DeliveryPage : PageBase
         _status.ForeColor = UiKit.Muted;
         UpdateButtons();
         Render();
+        if (_result.Status != DeliveryStatus.Invalid) SaveToHistory(Current(), _status);
     }
 
     private void Render()
     {
         var r = _result;
-        if (r == null) { _score.Text = ""; _rate.Text = ""; _metrics.Text = ""; _notes.Clear(); _chart.SetData(null); return; }
+        if (r == null) { _score.Text = ""; _rate.Text = ""; _metrics.Text = ""; _notes.Clear(); _chart.SetData(null); _hist.SetData(null); return; }
         bool invalid = r.Status == DeliveryStatus.Invalid;
         _score.Text = invalid ? L.T("dl.score.invalid") : L.F("dl.score", r.Score);
         _score.ForeColor = invalid ? UiKit.Muted : r.Status == DeliveryStatus.Limited ? UiKit.Warn : UiKit.ForScore(r.Score);
@@ -160,7 +169,10 @@ public sealed class DeliveryPage : PageBase
             r.Gaps, r.MissedSlots, r.SlowGaps, r.BatchedPct, r.LongestGapUs / 1000, r.LongestGapAtS);
         _notes.Show(r.Notes, r.StatusKey == null ? null : L.T(r.StatusKey), invalid ? NoteLevel.Problem : NoteLevel.Warning);
         _chart.SetData(invalid ? null : r);
+        _hist.SetData(invalid ? null : r);
     }
+
+    private (ExportHeader, object)? Current() => _result == null ? null : (S.Header("mouse-delivery", _resultDevice), _result);
 
     private void Save()
     {

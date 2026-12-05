@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 namespace InputProbe.Core.Native;
 
 /// <summary>Raw P/Invoke declarations. Everything here only reads input; nothing writes system settings.</summary>
-internal static unsafe class Win32
+internal static unsafe partial class Win32
 {
     public const uint RID_INPUT = 0x10000003;
     public const uint RIDI_DEVICENAME = 0x20000007;

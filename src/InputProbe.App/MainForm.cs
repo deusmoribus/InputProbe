@@ -8,12 +8,14 @@ namespace InputProbe.App;
 public sealed class MainForm : Form
 {
     private readonly AppServices _s;
-    private readonly TabControl _tabs = new() { Dock = DockStyle.Fill, Font = UiKit.Bold, Padding = new Point(14, 5) };
+    private readonly ThemedTabControl _tabs = new() { Dock = DockStyle.Fill, Font = UiKit.Bold, Padding = new Point(14, 5) };
     private readonly List<PageBase> _pages = new();
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 16 };
     private readonly List<InputEvent> _buffer = new(32768);
     private readonly ComboBox _lang = UiKit.Combo(110);
     private readonly Label _langLabel = UiKit.Text();
+    private readonly ComboBox _theme = UiKit.Combo(130);
+    private readonly Label _themeLabel = UiKit.Text();
     private readonly Label _title = UiKit.Text("", new Font("Segoe UI Semibold", 13f));
     private readonly ToolStripStatusLabel _promise = new() { Spring = true, TextAlign = ContentAlignment.MiddleLeft };
     private PageBase? _active;
@@ -30,7 +32,8 @@ public sealed class MainForm : Form
         _s = new AppServices();
         _pages.AddRange(new PageBase[]
         {
-            new DeliveryPage(_s), new SensorPage(_s), new ClicksPage(_s), new KeyboardPage(_s), new GamepadPage(_s), new DevicesPage(_s),
+            new DeliveryPage(_s), new SensorPage(_s), new ClicksPage(_s), new KeyboardPage(_s), new GamepadPage(_s),
+            new HistoryPage(_s), new SystemPage(_s), new DevicesPage(_s),
         });
         foreach (var p in _pages)
         {
@@ -48,14 +51,20 @@ public sealed class MainForm : Form
             AppServices.SaveSettings();
         };
         L.Changed += ApplyLanguage;
+        _theme.SelectedIndexChanged += (_, _) =>
+        {
+            if (_theme.SelectedItem is Choice { Value: ThemeMode m } && m != Theme.Mode) { Theme.Set(m); AppServices.SaveSettings(); }
+        };
+        Theme.Changed += ApplyTheme;
 
-        var top = new TableLayoutPanel { Dock = DockStyle.Top, Height = 44, ColumnCount = 3, Padding = new Padding(8, 4, 8, 0) };
+        var top = new TableLayoutPanel { Dock = DockStyle.Top, Height = 44, ColumnCount = 5, Padding = new Padding(8, 4, 8, 0) };
         top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        for (int i = 0; i < 4; i++) top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         top.Controls.Add(_title, 0, 0);
-        top.Controls.Add(_langLabel, 1, 0);
-        top.Controls.Add(_lang, 2, 0);
+        top.Controls.Add(_themeLabel, 1, 0);
+        top.Controls.Add(_theme, 2, 0);
+        top.Controls.Add(_langLabel, 3, 0);
+        top.Controls.Add(_lang, 4, 0);
 
         var status = new StatusStrip { SizingGrip = false };
         status.Items.Add(_promise);
@@ -70,8 +79,10 @@ public sealed class MainForm : Form
         _timer.Tick += (_, _) => Pump();
         _timer.Start();
 
+        HandleCreated += (_, _) => Theme.Apply(this);
         Shown += (_, _) =>
         {
+            Theme.Apply(this);
             if (_s.Capture.StartupError != null)
                 MessageBox.Show(this, L.F("app.capture.error", _s.Capture.StartupError), "InputProbe", MessageBoxButtons.OK, MessageBoxIcon.Error);
         };
@@ -102,12 +113,30 @@ public sealed class MainForm : Form
         Text = L.T("app.title") + "  " + AppServices.Version;
         _title.Text = L.T("app.title");
         _langLabel.Text = L.T("app.lang");
+        _themeLabel.Text = L.T("app.theme");
+        var keep = Theme.Mode;
+        _theme.Items.Clear();
+        _theme.Items.Add(new Choice(L.T("theme.system"), ThemeMode.System));
+        _theme.Items.Add(new Choice(L.T("theme.light"), ThemeMode.Light));
+        _theme.Items.Add(new Choice(L.T("theme.dark"), ThemeMode.Dark));
+        _theme.SelectedIndex = (int)keep;
         _promise.Text = L.T("app.promise");
         for (int i = 0; i < _pages.Count; i++)
         {
             _tabs.TabPages[i].Text = L.T(_pages[i].TitleKey);
             _pages[i].ApplyLanguage();
         }
+    }
+
+    /// <summary>Re-colours every control and re-renders texts and charts that were painted with the old colours.</summary>
+    private void ApplyTheme()
+    {
+        SuspendLayout();
+        Theme.Apply(this);
+        foreach (var p in _pages) p.ApplyLanguage();
+        Theme.Apply(this);
+        ResumeLayout(true);
+        Invalidate(true);
     }
 
     protected override void OnFormClosed(FormClosedEventArgs e)

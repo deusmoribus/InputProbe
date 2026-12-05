@@ -1,0 +1,75 @@
+name: Release
+
+# Push a tag like v0.2.0 to build and publish a release from that commit, entirely on GitHub's runners.
+# Release notes come from docs/release-notes/<tag>.md if that file exists.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Test
+        run: |
+          dotnet build InputProbe.slnx -c Release -nologo
+          dotnet tests/InputProbe.Tests/bin/Release/net10.0-windows/InputProbe.Tests.dll
+
+      - name: Check the version matches the tag
+        shell: pwsh
+        run: |
+          $v = ([xml](Get-Content src/InputProbe.App/InputProbe.App.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+          if ("v$v" -ne $env:TAG) { throw "Tag $env:TAG does not match <Version>$v</Version> in InputProbe.App.csproj" }
+
+      - name: Publish
+        shell: pwsh
+        run: |
+          $common = @('-c','Release','-r','win-x64','-p:PublishSingleFile=true','-p:DebugType=none','-p:DebugSymbols=false','-p:Deterministic=true','-p:ContinuousIntegrationBuild=true','-nologo')
+          dotnet publish src/InputProbe.App @common --self-contained true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o out/full
+          dotnet publish src/InputProbe.App @common --self-contained false -o out/compact
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $tag = $env:TAG
+          New-Item -ItemType Directory -Force dist, zipdir | Out-Null
+          Copy-Item out/full/InputProbe.exe, LICENSE, README.md, README.ru.md -Destination zipdir
+          @(
+            "InputProbe $tag"
+            "commit=$env:GITHUB_SHA"
+            "run=$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID"
+            "sdk=$(dotnet --version)"
+            "runner=$env:ImageOS $env:ImageVersion"
+          ) | Set-Content -Encoding utf8 zipdir/BUILDINFO.txt
+          # Same neutral timestamp for every file, so the archive says nothing about when or where it was made.
+          $fixed = [datetime]'2000-01-01 00:00:00'
+          Get-ChildItem zipdir | ForEach-Object { $_.LastWriteTime = $fixed; $_.CreationTime = $fixed }
+          Compress-Archive -Path zipdir/* -DestinationPath "dist/InputProbe-$tag-win-x64.zip" -CompressionLevel Optimal
+          Copy-Item out/compact/InputProbe.exe "dist/InputProbe-$tag-win-x64-needs-dotnet10.exe"
+          $sums = Get-ChildItem dist -File | Sort-Object Name | ForEach-Object { "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name }
+          [IO.File]::WriteAllText("dist/SHA256SUMS.txt", ($sums -join "`n") + "`n")
+          Get-Content dist/SHA256SUMS.txt
+
+      - name: Create the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $notes = "docs/release-notes/$env:TAG.md"
+          $files = Get-ChildItem dist -File | ForEach-Object FullName
+          if (Test-Path $notes) {
+            gh release create $env:TAG @files --title "InputProbe $env:TAG" --notes-file $notes --verify-tag
+          } else {
+            gh release create $env:TAG @files --title "InputProbe $env:TAG" --generate-notes --verify-tag
+          }

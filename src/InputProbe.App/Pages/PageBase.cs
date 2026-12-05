@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using InputProbe.App.Ui;
 using InputProbe.Core.Capture;
+using InputProbe.Core.Export;
 using InputProbe.Core.Localization;
 
 namespace InputProbe.App.Pages;
@@ -25,6 +26,26 @@ public abstract class PageBase : UserControl
     public virtual void OnShown() { }
     public virtual void OnHidden() { }
     public abstract void ApplyLanguage();
+
+    /// <summary>Copies a Markdown report of the current result to the clipboard.</summary>
+    protected void CopyReport((ExportHeader Header, object Result)? current, Label status)
+    {
+        if (current is not { } c) return;
+        try { Clipboard.SetText(MarkdownReport.Build(c.Header, c.Result)); status.Text = L.T("ui.report.copied"); }
+        catch (Exception ex) { status.Text = ex.Message; }
+    }
+
+    /// <summary>Saves a finished run to History (if on) and says so in the status line.</summary>
+    protected void SaveToHistory((ExportHeader Header, object Result)? current, Label status)
+    {
+        if (current is { } c && S.Record(c.Header, c.Result)) status.Text += "  " + L.T("ui.history.saved");
+    }
+
+    protected static Button ReportButton(Action click)
+    {
+        var b = UiKit.Button("", (_, _) => click());
+        return b;
+    }
 
     protected long Now => Stopwatch.GetTimestamp();
     protected double Seconds(long ticks) => ticks / (double)S.Freq;

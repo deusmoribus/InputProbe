@@ -2,6 +2,7 @@
 
 # InputProbe
 
+[![CI](https://github.com/deusmoribus/InputProbe/actions/workflows/ci.yml/badge.svg)](https://github.com/deusmoribus/InputProbe/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/deusmoribus/InputProbe?label=release)](https://github.com/deusmoribus/InputProbe/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/deusmoribus/InputProbe/total?label=downloads)](https://github.com/deusmoribus/InputProbe/releases)
 [![License: MIT](https://img.shields.io/github/license/deusmoribus/InputProbe)](LICENSE)
@@ -35,12 +36,14 @@ Open-source input device tester for Windows: mouse, keyboard, controller.
 | **Mouse Sensor** | **True DPI** with a ruler and stops, sensor **Acceleration** (slow and fast passes between the same stops), **Tracking & Speed**: straightness, peak speed in m/s, tracking losses. |
 | **Clicks** | Button chatter (false double clicks), press lengths, shortest gap, Max CPS — for each of the 5 buttons. |
 | **Keyboard** | Key chatter, auto-repeat, Rollover (how many keys register at once), a polling-rate estimate. |
-| **Controller** | Delivery via **HID** (the physical device) or **XInput** — including **virtual pads from Steam Input / DS4Windows**. Stick drift at rest, roundness and reach of stick travel, trigger travel, a live stick view. |
-| **Devices** | Every mouse, keyboard and controller with its name, VID:PID, connection type and live report rate. |
+| **Controller** | Delivery via **HID** (the physical device) or **XInput** — including **virtual pads from Steam Input / DS4Windows**. Stick drift at rest, roundness and reach of stick travel, trigger travel, a live stick view — also for DualSense / Switch Pro over HID, without Steam. |
+| **History** | Every finished run, saved on this PC. Pick two runs of the same test to see what got better or worse, metric by metric. |
+| **System** | Windows settings that matter for input — pointer acceleration and speed, power plan, USB selective suspend, battery, Game Mode, GPU scheduling, Memory Integrity, timer, refresh rate — with where to change each. View only. |
+| **Devices** | Every mouse, keyboard and controller with its name, VID:PID, connection type and live report rate, plus a **USB map**: controller → hubs → device. |
 
 Every tab has an expandable step-by-step guide and an explanation of every number. Test and measurement names are in English (as in reviews and forums); explanations follow the interface language.
 
-Every result can be saved as JSON (Mouse Delivery also as CSV with every interval). The interface is in English and Russian and switches on the fly.
+Every result can be saved as JSON (Mouse Delivery also as CSV with every interval) or copied as a **Markdown report** for a forum or Discord. The Mouse Delivery chart zooms and has a histogram. English and Russian interface, light and **dark theme**.
 
 ## Principles
 
@@ -48,7 +51,7 @@ Every result can be saved as JSON (Mouse Delivery also as CSV with every interva
 - **No network.** There is no network code and no telemetry.
 - **No third-party dependencies.** Only .NET and the Windows API; not a single NuGet package.
 - **The keyboard is recorded only during a test and only while the InputProbe window is in front** — typing into other programs is never recorded.
-- **Writes to disk** only `%AppData%\InputProbe\settings.json` (the language) and files you save yourself.
+- **Writes to disk** only `%AppData%\InputProbe\settings.json` (language, theme), the run history in `%AppData%\InputProbe\history` (can be turned off on the History tab) and files you save yourself. Times are stored in UTC.
 - **Honest limits.** The Delivery score does not depend on the rate: a steady 1000 Hz and a steady 8000 Hz both get 10, and the rate is shown separately. Pauses from slow mouse movement are not counted as errors. With too little data the result is marked as unreliable instead of showing a green number.
 
 ## How it works
@@ -67,6 +70,10 @@ Every result can be saved as JSON (Mouse Delivery also as CSV with every interva
 - Sensor tests depend on your hand and the stops: ±1–2 % is normal accuracy.
 - Stick positions are read via XInput; pads that only appear as HID (e.g. a DualSense without Steam) get timing only.
 - Stick and trigger thresholds are provisional.
+
+## Releases
+
+Releases are built and published by GitHub Actions from a tag ([release.yml](.github/workflows/release.yml)), not on anyone's PC. Each zip contains `BUILDINFO.txt` with the commit and the workflow run, and `SHA256SUMS.txt` lists the checksums. Every push runs the build and tests ([ci.yml](.github/workflows/ci.yml)).
 
 ## Building
 

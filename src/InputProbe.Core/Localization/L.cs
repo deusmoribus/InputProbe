@@ -27,7 +27,7 @@ public static partial class L
 
     public static string T(string key)
     {
-        if (Table.TryGetValue(key, out var v) || Help.TryGetValue(key, out v)) return Current == Lang.Ru ? v.Ru : v.En;
+        if (Table.TryGetValue(key, out var v) || Help.TryGetValue(key, out v) || More.TryGetValue(key, out v)) return Current == Lang.Ru ? v.Ru : v.En;
         return "[" + key + "]";
     }
 
@@ -40,7 +40,7 @@ public static partial class L
     public static string Format(Note n) =>
         (n.Points > 0 ? $"−{n.Points.ToString("0.0", Culture)}  " : "") + F(n.Key, n.Args);
 
-    public static IEnumerable<KeyValuePair<string, (string Ru, string En)>> All => Table.Concat(Help);
+    public static IEnumerable<KeyValuePair<string, (string Ru, string En)>> All => Table.Concat(Help).Concat(More);
 
     private static readonly Dictionary<string, (string Ru, string En)> Table = new()
     {

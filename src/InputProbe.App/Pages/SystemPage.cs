@@ -1,0 +1,75 @@
+using InputProbe.App.Ui;
+using InputProbe.Core.Analysis;
+using InputProbe.Core.Localization;
+using InputProbe.Core.SystemInfo;
+
+namespace InputProbe.App.Pages;
+
+/// <summary>Windows settings that matter for input, read-only, each with what it does and where to change it.</summary>
+public sealed class SystemPage : PageBase
+{
+    private readonly Button _refresh;
+    private readonly HelpPanel _help = new("help.system.sum", "help.system.body");
+    private readonly Label _note = UiKit.Wrap("", UiKit.Bold, null);
+    private readonly RichTextBox _list = new()
+    {
+        ReadOnly = true, BorderStyle = BorderStyle.None, Dock = DockStyle.Top, Height = 560, Font = UiKit.Base,
+        ScrollBars = RichTextBoxScrollBars.Vertical, DetectUrls = false, TabStop = false,
+    };
+    private List<Check> _checks = new();
+
+    public SystemPage(AppServices s) : base(s)
+    {
+        _refresh = UiKit.Button("", (_, _) => Run());
+        Controls.Add(_list);
+        Controls.Add(UiKit.Row(_note));
+        Controls.Add(_help);
+        Controls.Add(UiKit.Row(_refresh));
+        ApplyLanguage();
+    }
+
+    public override string TitleKey => "tab.system";
+
+    public override void OnShown() => Run();
+
+    public override void ApplyLanguage()
+    {
+        _refresh.Text = L.T("sys.refresh");
+        _note.Text = L.T("sys.note");
+        _note.ForeColor = UiKit.Good;
+        _help.ApplyLanguage();
+        Render();
+    }
+
+    private void Run()
+    {
+        _checks = SystemChecks.Run();
+        Render();
+    }
+
+    private void Render()
+    {
+        _list.BackColor = Theme.P.Back;
+        _list.Clear();
+        foreach (var c in _checks)
+        {
+            string mark = c.Level switch { NoteLevel.Good => "●", NoteLevel.Warning => "▲", NoteLevel.Problem => "✗", _ => "○" };
+            Append($"{mark}  {L.T($"sys.{c.Id}.name")}:  ", UiKit.Bold, UiKit.TextColor);
+            Append(c.Value + "\n", UiKit.Bold, UiKit.For(c.Level));
+            Append(L.T($"sys.{c.Id}.what") + "\n", UiKit.Base, UiKit.TextColor, 18);
+            Append(L.T("sys.how") + L.T($"sys.{c.Id}.how") + "\n\n", UiKit.Base, UiKit.Muted, 18);
+        }
+        _list.SelectionStart = 0;
+        _list.ScrollToCaret();
+    }
+
+    private void Append(string text, Font font, Color color, int indent = 0)
+    {
+        _list.SelectionStart = _list.TextLength;
+        _list.SelectionLength = 0;
+        _list.SelectionFont = font;
+        _list.SelectionColor = color;
+        _list.SelectionIndent = indent;
+        _list.AppendText(text);
+    }
+}

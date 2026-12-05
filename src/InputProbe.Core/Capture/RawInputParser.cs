@@ -72,6 +72,8 @@ public sealed class RawInputParser
                 e.Kind = InputKind.Hid;
                 e.HidReportSize = BinaryPrimitives.ReadInt32LittleEndian(data);
                 e.HidReportCount = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(4));
+                int len = Math.Min(e.HidReportSize, data.Length - 8);
+                if (len > 0) e.HidData = data.Slice(8, len).ToArray();
                 break;
             default:
                 return;

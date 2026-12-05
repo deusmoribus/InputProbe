@@ -34,6 +34,8 @@ public struct InputEvent
     // HID
     public int HidReportSize;
     public int HidReportCount;
+    /// <summary>The bytes of the first HID report (game controllers only), for decoding sticks and buttons.</summary>
+    public byte[]? HidData;
 
     public readonly bool IsKeyUp => (KeyFlags & 1) != 0;
     public readonly bool HasMotion => Dx != 0 || Dy != 0;

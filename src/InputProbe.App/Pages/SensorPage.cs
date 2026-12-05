@@ -15,7 +15,7 @@ public sealed class SensorPage : PageBase
     private readonly Label _lDevice = UiKit.Text(), _lMode = UiKit.Text(), _lDistance = UiKit.Text(), _lClaimed = UiKit.Text();
     private readonly NumericUpDown _distance = new() { Minimum = 1, Maximum = 100, Value = 10, DecimalPlaces = 1, Increment = 0.5m, Width = 70 };
     private readonly NumericUpDown _claimed = new() { Minimum = 0, Maximum = 64000, Value = 0, Increment = 50, Width = 80 };
-    private readonly Button _start, _save;
+    private readonly Button _start, _save, _report;
     private readonly HelpPanel _howto = new("help.dpi.sum", "help.dpi.body");
     private readonly Label _status = UiKit.Text("", UiKit.Medium);
     private readonly Label _headline = UiKit.Text("", UiKit.Big);
@@ -38,6 +38,7 @@ public sealed class SensorPage : PageBase
     {
         _start = UiKit.Button("", (_, _) => StartStop(keyboard: false));
         _save = UiKit.Button("", (_, _) => Save());
+        _report = ReportButton(() => CopyReport(Current(), _status));
         _strokes.Dock = DockStyle.Fill;
         _split.Panel1.Controls.Add(_paths);
         _split.Panel2.Controls.Add(_strokes);
@@ -49,7 +50,7 @@ public sealed class SensorPage : PageBase
         Controls.Add(UiKit.Row(_status));
         Controls.Add(_howto);
         Controls.Add(UiKit.Row(_lDistance, _distance, _lClaimed, _claimed));
-        Controls.Add(UiKit.Row(_lDevice, _device, _lMode, _mode, _start, _save));
+        Controls.Add(UiKit.Row(_lDevice, _device, _lMode, _mode, _start, _save, _report));
 
         S.DevicesChanged += () => FillDevices(_device, d => d.Kind == InputKind.Mouse);
         ApplyLanguage();
@@ -71,6 +72,7 @@ public sealed class SensorPage : PageBase
         _lDistance.Text = L.T("sn.distance");
         _lClaimed.Text = L.T("sn.claimed");
         _save.Text = L.T("ui.save");
+        _report.Text = L.T("ui.report");
         int keep = Math.Max(0, _mode.SelectedIndex);
         _mode.Items.Clear();
         _mode.Items.Add(new Choice(L.T("sn.mode.dpi"), Mode.Dpi));
@@ -89,6 +91,7 @@ public sealed class SensorPage : PageBase
         _start.Text = _state == RecState.Idle ? L.T("ui.start") : L.T("ui.stop");
         _device.Enabled = _mode.Enabled = _distance.Enabled = _claimed.Enabled = _state == RecState.Idle;
         _save.Enabled = _state == RecState.Idle && _result != null;
+        _report.Enabled = _save.Enabled;
         if (_state == RecState.Idle && _result == null) _status.Text = L.T("ui.ready");
     }
 
@@ -168,6 +171,7 @@ public sealed class SensorPage : PageBase
         _paths.SetStrokes(StrokesOf(_result).Select(s => new MotionReportsSlice(snapshot, s.Start, s.End)).ToList());
         UpdateButtons();
         Render();
+        SaveToHistory(Current(), _status);
     }
 
     private static List<Stroke> StrokesOf(object? r) => r switch
@@ -211,10 +215,14 @@ public sealed class SensorPage : PageBase
                 : toMs > 0 ? $"{UiKit.N(s.AvgSpeed * toMs, "0.00")} m/s" : $"{UiKit.N(s.AvgSpeed, "0")} c/s";
             var item = new ListViewItem(new[] { n++.ToString(), UiKit.N(s.NetCounts, "0"), value, UiKit.N(s.AngleDeg, "0.0") + "°", UiKit.N(s.DurationS, "0.00") });
             if (s.Glitches > 0) item.ForeColor = UiKit.Bad;
-            if (s.Excluded) { item.ForeColor = Color.Silver; item.Text += " ✗"; }
+            if (s.Excluded) { item.ForeColor = UiKit.Muted; item.Text += " ✗"; }
             _strokes.Items.Add(item);
         }
     }
+
+    private string TestId => _resultMode switch { Mode.Dpi => "sensor-dpi", Mode.Accel => "sensor-acceleration", _ => "sensor-tracking" };
+
+    private (ExportHeader, object)? Current() => _result == null ? null : (S.Header(TestId, _resultDevice), _result);
 
     private void Save()
     {
