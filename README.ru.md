@@ -2,7 +2,32 @@
 
 # InputProbe
 
+[![Release](https://img.shields.io/github/v/release/deusmoribus/InputProbe?label=release)](https://github.com/deusmoribus/InputProbe/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/deusmoribus/InputProbe/total?label=downloads)](https://github.com/deusmoribus/InputProbe/releases)
+[![License: MIT](https://img.shields.io/github/license/deusmoribus/InputProbe)](LICENSE)
+![Windows 10 | 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6?logo=windows&logoColor=white)
+![.NET 10](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&logoColor=white)
+![No telemetry](https://img.shields.io/badge/telemetry-none-2ea44f)
+![Read-only](https://img.shields.io/badge/admin%20rights-not%20needed-2ea44f)
+
 Открытый тестер устройств ввода для Windows: мышь, клавиатура, геймпад.
+
+**[⬇ Скачать последнюю версию](https://github.com/deusmoribus/InputProbe/releases/latest)** — распакуйте и запустите `InputProbe.exe`, ничего ставить не нужно.
+
+## Скриншоты
+
+Интерфейс переключается между английским и русским; на скриншотах — английский.
+
+| Mouse Delivery | Mouse Sensor |
+|---|---|
+| [![Вкладка Mouse Delivery с пошаговой инструкцией](docs/screenshots/mouse-delivery.png)](docs/screenshots/mouse-delivery.png) | [![Вкладка Mouse Sensor, тест True DPI с инструкцией](docs/screenshots/mouse-sensor.png)](docs/screenshots/mouse-sensor.png) |
+
+<details>
+<summary>Вкладка Controller</summary>
+
+![Вкладка Controller с живым видом стиков и курков](docs/screenshots/controller.png)
+
+</details>
 
 ## Что умеет
 

@@ -2,7 +2,30 @@
 
 # InputProbe
 
+[![Release](https://img.shields.io/github/v/release/deusmoribus/InputProbe?label=release)](https://github.com/deusmoribus/InputProbe/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/deusmoribus/InputProbe/total?label=downloads)](https://github.com/deusmoribus/InputProbe/releases)
+[![License: MIT](https://img.shields.io/github/license/deusmoribus/InputProbe)](LICENSE)
+![Windows 10 | 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6?logo=windows&logoColor=white)
+![.NET 10](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&logoColor=white)
+![No telemetry](https://img.shields.io/badge/telemetry-none-2ea44f)
+![Read-only](https://img.shields.io/badge/admin%20rights-not%20needed-2ea44f)
+
 Open-source input device tester for Windows: mouse, keyboard, controller.
+
+**[⬇ Download the latest release](https://github.com/deusmoribus/InputProbe/releases/latest)** — unzip and run `InputProbe.exe`, nothing to install.
+
+## Screenshots
+
+| Mouse Delivery | Mouse Sensor |
+|---|---|
+| [![Mouse Delivery tab with the step-by-step guide](docs/screenshots/mouse-delivery.png)](docs/screenshots/mouse-delivery.png) | [![Mouse Sensor tab, True DPI test with its guide](docs/screenshots/mouse-sensor.png)](docs/screenshots/mouse-sensor.png) |
+
+<details>
+<summary>Controller tab</summary>
+
+![Controller tab with the live stick and trigger view](docs/screenshots/controller.png)
+
+</details>
 
 ## What it does
 

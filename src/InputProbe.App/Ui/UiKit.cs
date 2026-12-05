@@ -29,19 +29,19 @@ public static class UiKit
     public static Label Text(string text = "", Font? font = null, Color? color = null) => new()
     {
         Text = text, AutoSize = true, Font = font ?? Base, ForeColor = color ?? SystemColors.ControlText,
-        Margin = new Padding(3, 6, 3, 3),
+        Margin = new Padding(3, 6, 3, 3), UseMnemonic = false,
     };
 
     /// <summary>A label that wraps to the width of its parent.</summary>
     public static Label Wrap(string text = "", Font? font = null, Color? color = null)
     {
-        var l = new Label { Text = text, AutoSize = true, Font = font ?? Base, ForeColor = color ?? Muted, Margin = new Padding(3, 4, 3, 6), MaximumSize = new Size(900, 0) };
+        var l = new Label { Text = text, AutoSize = true, UseMnemonic = false, Font = font ?? Base, ForeColor = color ?? Muted, Margin = new Padding(3, 4, 3, 6), MaximumSize = new Size(900, 0) };
         return l;
     }
 
     public static Button Button(string text, EventHandler click)
     {
-        var b = new Button { Text = text, AutoSize = true, Font = Base, Padding = new Padding(8, 2, 8, 2), Margin = new Padding(3, 2, 3, 2), UseVisualStyleBackColor = true };
+        var b = new Button { Text = text, AutoSize = true, UseMnemonic = false, Font = Base, Padding = new Padding(8, 2, 8, 2), Margin = new Padding(3, 2, 3, 2), UseVisualStyleBackColor = true };
         b.Click += click;
         return b;
     }

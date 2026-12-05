@@ -11,7 +11,7 @@ namespace InputProbe.App.Ui;
 public sealed class HelpPanel : Panel
 {
     private readonly Label _summary = UiKit.Wrap();
-    private readonly LinkLabel _toggle = new() { AutoSize = true, Font = UiKit.Bold, LinkColor = UiKit.Accent, ActiveLinkColor = UiKit.Accent, Margin = new Padding(3, 2, 3, 4) };
+    private readonly LinkLabel _toggle = new() { AutoSize = true, UseMnemonic = false, Font = UiKit.Bold, LinkColor = UiKit.Accent, ActiveLinkColor = UiKit.Accent, Margin = new Padding(3, 2, 3, 4) };
     private readonly RichTextBox _body = new()
     {
         ReadOnly = true, BorderStyle = BorderStyle.None, BackColor = Color.FromArgb(247, 249, 252), Font = UiKit.Base,
