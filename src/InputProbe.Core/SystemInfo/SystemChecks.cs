@@ -8,7 +8,9 @@ namespace InputProbe.Core.SystemInfo;
 /// A Windows setting that can matter for input or measurements. Value is what Windows reports; the key leads to
 /// the explanation and to where the user can change it. InputProbe never changes any of these.
 /// </summary>
-public sealed record Check(string Id, string Value, NoteLevel Level);
+/// <param name="Shared">What a copied report shows instead of <paramref name="Value"/> when the value may be personal
+/// (a power plan the user named), or null to show the value.</param>
+public sealed record Check(string Id, string Value, NoteLevel Level, string? Shared = null);
 
 public static unsafe class SystemChecks
 {
@@ -75,7 +77,10 @@ public static unsafe class SystemChecks
                     name = new string((char*)buf).TrimEnd('\0');
             }
             var level = g == PlanSaver ? NoteLevel.Warning : g == PlanHigh || g == PlanUltimate ? NoteLevel.Good : NoteLevel.Info;
-            return new("power-plan", name, level);
+            // A plan can carry a name the user typed; a copied report names only the standard plans.
+            string shared = g == PlanSaver ? "Power saver" : g == PlanBalanced ? "Balanced" : g == PlanHigh ? "High performance"
+                : g == PlanUltimate ? "Ultimate performance" : "Custom plan";
+            return new("power-plan", name, level, shared);
         }
         finally { Win32.LocalFree(p); }
     }

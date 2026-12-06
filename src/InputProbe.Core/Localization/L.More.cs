@@ -108,6 +108,7 @@ public static partial class L
 3. Сделайте такой же замер ещё раз.
 4. Выберите оба замера (Ctrl+клик) и нажмите Compare.
 5. Для уверенности повторите пару раз: один прогон — подсказка, а не доказательство.
+6. Report копирует Markdown: для одного замера — его числа и выводы, для двух замеров одного теста — таблицу сравнения A и B. Время в отчёте — в UTC.
 
 ## Что значат колонки сравнения
 • A (раньше) / B (позже) — значения из более раннего и более позднего замера.
@@ -124,6 +125,7 @@ public static partial class L
 3. Run the same test again.
 4. Select both runs (Ctrl+click) and press Compare.
 5. Repeat a couple of times to be sure: one run is a hint, not proof.
+6. Report copies Markdown: for one run its numbers and findings, for two runs of one test an A vs B comparison table. Times in the report are UTC.
 
 ## What the comparison columns mean
 • A (earlier) / B (later) — values from the earlier and the later run.

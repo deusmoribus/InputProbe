@@ -692,6 +692,57 @@ public static class Tests
         finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
     }
 
+    // A saved run's report carries its findings again, formatted as when measured; two runs give an A vs B table.
+    public static void History_ReportsWithNotesAndCompare()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "inputprobe-test-" + Guid.NewGuid().ToString("N"));
+        var lang = L.Current;
+        try
+        {
+            L.Current = Lang.En;
+            var store = new InputProbe.Core.History.HistoryStore(dir);
+            var h = new ExportHeader("InputProbe", "0.3.5", "mouse-delivery", DateTimeOffset.UtcNow, "Test mouse", "1234:5678", "Usb", "Windows");
+            var worse = DeliveryAnalyzer.Analyze(Steady(1000, 5).Where((_, i) => i % 50 != 25).ToList(), F);
+            store.Add(h, worse);
+            Thread.Sleep(20);
+            store.Add(h, DeliveryAnalyzer.Analyze(Steady(1000, 5), F));
+            var runs = new InputProbe.Core.History.HistoryStore(dir).List().OrderBy(r => r.AtUtc).ToList();
+
+            var notes = MarkdownReport.StoredNotes(runs[0]);
+            Assert.True(notes.Count == worse.Notes.Count, $"notes {notes.Count} vs {worse.Notes.Count}");
+            string missedNow = L.Format(worse.Notes.First(n => n.Key == "delivery.cost.missed"));
+            string report = MarkdownReport.FromHistory(runs[0]);
+            Assert.True(report.Contains(missedNow), "the stored finding reads as it did: " + missedNow);
+            Assert.True(report.Contains(" UTC"), "time in UTC");
+
+            string cmp = MarkdownReport.Compare(runs[0], runs[1]);
+            Assert.True(cmp.Contains("| Delivery score |") && cmp.Contains("A vs B") && cmp.Contains(L.T("hist.better")), "compare table");
+        }
+        finally { L.Current = lang; if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+    }
+
+    // The diagnostics copy carries names, never device paths or instance IDs.
+    public static void Diagnostics_NoPathsOrIds()
+    {
+        var dev = new DeviceInfo((IntPtr)1, InputKind.Mouse, @"\\?\HID#VID_1234&PID_5678#7&abc123&0&0000#{378de44c-56ef-11d1-bc8c-00a0c91405dd}", "Test Mouse", 0x1234, 0x5678, 1, 2, Connection.Usb);
+        var kbd = dev with { Handle = (IntPtr)2, Kind = InputKind.Keyboard };
+        var paths = new List<InputProbe.Core.SystemInfo.UsbPath>
+        {
+            new(dev, "USB xHCI Compliant Host Controller", 1, new() { @"USB\VID_1234&PID_5678\SERIAL0001" }),
+            new(kbd, "USB xHCI Compliant Host Controller", 1, new() { @"USB\VID_1234&PID_5678\SERIAL0001" }),
+        };
+        var checks = new List<InputProbe.Core.SystemInfo.Check>
+        {
+            new("timer", "1.0 ms", NoteLevel.Good),
+            new("power-plan", "Plan of Ivan", NoteLevel.Info, "Custom plan"),
+        };
+        string md = InputProbe.Core.SystemInfo.DiagnosticsReport.Build(checks, paths, "Microsoft Windows NT 10.0.19045.0", "0.3.5");
+        Assert.True(md.Contains("Test Mouse (1234:5678) | Mouse, Keyboard |") && md.Contains("xHCI") && md.Contains("| 1 |"), "one row per device, controller, hubs");
+        Assert.True(md.Split('\n').Count(l => l.Contains("Test Mouse")) == 1, "interfaces of one device are one row");
+        Assert.True(!md.Contains("abc123") && !md.Contains("SERIAL0001") && !md.Contains(@"\\?\"), "no path, instance ID or serial");
+        Assert.True(md.Contains("Custom plan") && !md.Contains("Ivan"), "a plan name the user typed stays private");
+    }
+
     public static void History_SaveListCompareDelete()
     {
         string dir = Path.Combine(Path.GetTempPath(), "inputprobe-test-" + Guid.NewGuid().ToString("N"));

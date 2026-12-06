@@ -80,6 +80,7 @@ public static partial class L
         ["delivery.info.nonstandard"] = "Report rate {0} Hz 不是标准值（蓝牙或特殊模式）— 只与同类运行比较。",
         ["delivery.warn.userhz"] = "您设置的是 {0} Hz，但数据看起来像 {1} Hz。请检查鼠标软件中的 Polling rate。",
         ["delivery.info.delayed"] = "Delayed：{0} — 报告晚到，但下一个报告提前到达并追上了节拍。没有丢失任何报告：这是电脑端的延迟，不计入 Missed slots。",
+        ["delivery.info.usbhub"] = "鼠标通过 USB 集线器连接（与控制器之间有 {0} 个）— 显示器的集线器或机箱前面板也算。请换到主板上的接口再比较。",
         ["delivery.info.slowgaps"] = "Slow-movement pauses：{0} — 鼠标没有可发送的数据，不计入评分。",
         ["delivery.good.clean"] = "报告到达均匀，没有间断也没有成批。",
         ["delivery.good.minor"] = "报告到达均匀。以下轻微情况不影响评分：Gaps {0}（Missed slots：{1}），Batched：{2}，最长间隔 {3} ms。",
@@ -122,6 +123,7 @@ public static partial class L
         ["track.glitch"] = "Tracking losses：{0} — 传感器在高速时报告了向后的跳动。请检查鼠标垫和传感器窗口。",
         ["track.straight"] = "Straightness {0}% — 线条笔直。",
         ["track.curvy"] = "Straightness {0}% — 主要来自手；带 angle snapping 的传感器会接近 0。",
+        ["sensor.cpi.saved"] = "速度按之前为这只鼠标测得的 True DPI {0} 计算。如果您用按键或鼠标软件改过 DPI，请输入新值或重新进行 True DPI 测试。",
         ["track.nocpi"] = "设置 DPI 或先运行 True DPI 测试后，速度会以 m/s 显示。",
 
         // ---------- clicks ----------
@@ -172,6 +174,8 @@ public static partial class L
         ["capture.dropped"] = "本次测量中 InputProbe 丢失了 {0} 个报告：窗口来不及取走它们。结果不可靠，请关闭占用资源的程序后重新测量。",
         ["capture.late"] = "有 {0} 次无法立即读取 Raw Input 队列，部分报告延迟到达且时间不准确。本次测量的时间数据不可靠。",
         ["kb.focus.lost"] = "测试已停止：InputProbe 窗口失去了焦点。此时按住的按键不计入结果。",
+        ["sys.copy"] = "Copy diagnostics",
+        ["sys.copied"] = "已复制：检查结果和设备的 USB 连接（Markdown 格式）。不含设备路径和序列号，可以直接粘贴到讨论中。",
         ["gp.xinput.note"] = "XInput：状态改变时才计为一次报告，时间精度受驱动轮询限制。要精确测量实体手柄的时间，请使用 HID 来源。",
         ["gp.idle"] = "左：Offset {0:0.0}%，Noise {1:0.00}% · 右：Offset {2:0.0}%，Noise {3:0.00}%",
         ["gp.range"] = "左：Outer range {0:0}%，Out-of-round {1:0.0}% · 右：Outer range {2:0}%，Out-of-round {3:0.0}% · Triggers：{4}/{5}（满值 255）",

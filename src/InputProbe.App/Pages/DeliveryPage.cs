@@ -155,11 +155,25 @@ public sealed class DeliveryPage : PageBase
         _result = DeliveryAnalyzer.Analyze(reports, S.Freq, Selected<int>(_target), motionAware: true);
         AddCaptureNotes(_result.Notes);
         _resultDevice = S.Find(_recDevice);
+        AddHubNote(_result, _resultDevice);
         _status.Text = L.T("ui.done") + "  " + S.NameOf(_recDevice);
         _status.ForeColor = UiKit.Muted;
         UpdateButtons();
         Render();
         if (_result.Status != DeliveryStatus.Invalid) SaveToHistory(Current(), _status);
+    }
+
+    /// <summary>Gaps or batching through a USB hub (a monitor's, the case front panel's): say so, since a port on
+    /// the motherboard is the first thing to try. Only when there was a problem, and only for this one device.</summary>
+    private static void AddHubNote(DeliveryResult r, Core.Capture.DeviceInfo? device)
+    {
+        if (device == null || r.Status == DeliveryStatus.Invalid || (r.Gaps == 0 && r.BatchedPct <= 2)) return;
+        try
+        {
+            Core.SystemInfo.UsbTree.Build(new[] { device }, out var paths);
+            if (paths.FirstOrDefault() is { ExternalHubs: > 0 } p) r.Notes.Add(Note.Of(NoteLevel.Info, "delivery.info.usbhub", p.ExternalHubs));
+        }
+        catch { /* the USB map is optional */ }
     }
 
     private void Render()

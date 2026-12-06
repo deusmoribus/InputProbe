@@ -104,7 +104,7 @@ public sealed class HistoryPage : PageBase
     {
         var sel = Selected().OrderBy(r => r.AtUtc).ToList();
         _compare.Enabled = sel.Count == 2;
-        _report.Enabled = sel.Count == 1;
+        _report.Enabled = sel.Count == 1 || (sel.Count == 2 && sel[0].Test == sel[1].Test);
         _delete.Enabled = sel.Count > 0;
         _clear.Enabled = _all.Count > 0;
         _table.BeginUpdate();
@@ -147,21 +147,12 @@ public sealed class HistoryPage : PageBase
 
     private void Report()
     {
-        var sel = Selected();
-        if (sel.Count != 1) return;
-        var r = sel[0];
-        // Rebuild a short report from the stored numbers; findings are not stored, so only the table is included.
-        var h = new ExportHeader("InputProbe", r.Version, r.Test, r.AtUtc, r.Device, r.VidPid, r.Connection, Environment.OSVersion.VersionString);
-        var lines = new List<string>
-        {
-            $"### InputProbe {r.Version} — {MarkdownReport.TestName(r.Test)}", "",
-            $"- **Device:** {(string.IsNullOrEmpty(r.Device) ? "—" : r.Device)}{(string.IsNullOrEmpty(r.VidPid) ? "" : $" ({r.VidPid})")}", "",
-            "| Metric | Value |", "|---|---|",
-        };
-        lines.AddRange(r.Metrics.Where(m => !double.IsNaN(m.Value)).Select(m => $"| {m.Name} | {m.Value.ToString(m.Format, CultureInfo.InvariantCulture)}{(m.Unit.Length > 0 && !m.Unit.StartsWith('/') ? " " : "")}{m.Unit} |"));
-        lines.Add("");
-        lines.Add("<sub>Measured with [InputProbe](https://github.com/deusmoribus/InputProbe) — host-side timing, not click-to-screen latency.</sub>");
-        try { Clipboard.SetText(string.Join(Environment.NewLine, lines)); _status.Text = L.T("ui.report.copied"); } catch { }
+        var sel = Selected().OrderBy(r => r.AtUtc).ToList();
+        // One run: its numbers and stored findings. Two runs of one test: a comparison table, A = the earlier one.
+        string? text = sel.Count == 1 ? MarkdownReport.FromHistory(sel[0])
+            : sel.Count == 2 && sel[0].Test == sel[1].Test ? MarkdownReport.Compare(sel[0], sel[1]) : null;
+        if (text == null) return;
+        try { Clipboard.SetText(text); _status.Text = L.T("ui.report.copied"); } catch { }
     }
 
     private void DeleteSelected()

@@ -107,7 +107,20 @@ public sealed class AppServices : IDisposable
     // ---------- settings: the only file InputProbe writes on its own ----------
     private static string SettingsPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "InputProbe", "settings.json");
 
-    private sealed record Settings(string Lang, bool? History = null, string? Theme = null, bool? Guides = null);
+    private sealed record Settings(string Lang, bool? History = null, string? Theme = null, bool? Guides = null, Dictionary<string, int>? Dpi = null);
+
+    // True DPI measured per mouse model (VID:PID — no serial, no name), so speed tests can show m/s after a restart.
+    private static readonly Dictionary<string, int> _dpi = new(StringComparer.OrdinalIgnoreCase);
+
+    public static double? SavedDpi(string vidPid) =>
+        !string.IsNullOrEmpty(vidPid) && _dpi.TryGetValue(vidPid, out int v) && v > 0 ? v : null;
+
+    public static void RememberDpi(string vidPid, double cpi)
+    {
+        if (string.IsNullOrEmpty(vidPid) || !(cpi > 0)) return;
+        _dpi[vidPid] = (int)Math.Round(cpi);
+        SaveSettings();
+    }
 
     public static void LoadSettings()
     {
@@ -119,6 +132,7 @@ public sealed class AppServices : IDisposable
             if (s != null && Enum.TryParse<Lang>(s.Lang, out var lang)) L.Current = lang;
             if (s?.History is bool h) HistoryEnabled = h;
             if (s?.Guides is bool g) HelpPanel.ExpandedDefault = g;
+            if (s?.Dpi != null) foreach (var (k, v) in s.Dpi) if (v > 0 && v < 100_000) _dpi[k] = v;
             if (s?.Theme != null && Enum.TryParse<ThemeMode>(s.Theme, out var t)) Theme.Set(t);
         }
         catch { /* defaults */ }
@@ -129,7 +143,7 @@ public sealed class AppServices : IDisposable
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
-            File.WriteAllText(SettingsPath, JsonSerializer.Serialize(new Settings(L.Current.ToString(), HistoryEnabled, Theme.Mode.ToString(), HelpPanel.ExpandedDefault)));
+            File.WriteAllText(SettingsPath, JsonSerializer.Serialize(new Settings(L.Current.ToString(), HistoryEnabled, Theme.Mode.ToString(), HelpPanel.ExpandedDefault, _dpi.Count > 0 ? new(_dpi) : null)));
         }
         catch { /* not important */ }
     }

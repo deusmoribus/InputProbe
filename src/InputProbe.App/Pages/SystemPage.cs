@@ -8,7 +8,7 @@ namespace InputProbe.App.Pages;
 /// <summary>Windows settings that matter for input, read-only, each with what it does and where to change it.</summary>
 public sealed class SystemPage : PageBase
 {
-    private readonly Button _refresh;
+    private readonly Button _refresh, _copy;
     private readonly HelpPanel _help = new("help.system.sum", "help.system.body");
     private readonly Label _note = UiKit.Wrap("", UiKit.Bold, null);
     private readonly RichTextBox _list = new()
@@ -22,9 +22,10 @@ public sealed class SystemPage : PageBase
     public SystemPage(AppServices s) : base(s)
     {
         _refresh = UiKit.Button("", (_, _) => Run());
+        _copy = UiKit.Button("", (_, _) => CopyDiagnostics());
         _list.SizeChanged += (_, e) => { if (_list.Width != _lastWidth) { _lastWidth = _list.Width; Render(); } }; // re-wrap on resize
         Stack(
-            Card(UiKit.Row(_refresh), _help),
+            Card(UiKit.Row(_refresh, _copy), _help),
             Card(UiKit.Row(_note), _list));
         ApplyLanguage();
     }
@@ -36,10 +37,25 @@ public sealed class SystemPage : PageBase
     public override void ApplyLanguage()
     {
         _refresh.Text = L.T("sys.refresh");
+        _copy.Text = L.T("sys.copy");
         _note.Text = L.T("sys.note");
         _note.ForeColor = UiKit.Good;
         _help.ApplyLanguage();
         Render();
+    }
+
+    /// <summary>The checks and the USB path of every input device as Markdown, for a forum post or a bug report.</summary>
+    private void CopyDiagnostics()
+    {
+        if (_checks.Count == 0) _checks = SystemChecks.Run();
+        List<UsbPath> paths;
+        try { UsbTree.Build(S.Devices, out paths); } catch { paths = new(); }
+        try
+        {
+            Clipboard.SetText(DiagnosticsReport.Build(_checks, paths, Environment.OSVersion.VersionString, AppServices.Version));
+            _note.Text = L.T("sys.copied");
+        }
+        catch (Exception ex) { _note.Text = ex.Message; }
     }
 
     private void Run()

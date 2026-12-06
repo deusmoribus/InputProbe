@@ -30,7 +30,8 @@ public sealed class SensorPage : PageBase
     private IntPtr _recDevice;
     private readonly List<MotionReport> _rec = new();
     private long _recStart;
-    private double _lastCpi;
+    private double _lastCpi;      // last True DPI of a mouse without VID:PID, this session only
+    private double _resultCpi;
     private object? _result;
     private Mode _resultMode;
     private DeviceInfo? _resultDevice;
@@ -154,12 +155,16 @@ public sealed class SensorPage : PageBase
         _resultMode = CurrentMode;
         _resultDevice = S.Find(_recDevice);
         double claimed = (double)_claimed.Value;
-        double cpi = claimed > 0 ? claimed : _lastCpi;
+        // DPI for speeds: what the user entered, else the True DPI measured earlier for this mouse (kept per VID:PID
+        // in settings), else the last one measured in this session. A remembered value is said so in the result.
+        string vidPid = _resultDevice?.VidPid ?? "";
+        double remembered = AppServices.SavedDpi(vidPid) ?? _lastCpi;
+        double cpi = claimed > 0 ? claimed : remembered;
         switch (_resultMode)
         {
             case Mode.Dpi:
                 var d = SensorAnalyzer.MeasureDpi(snapshot, S.Freq, (double)_distance.Value, (int)claimed);
-                if (d.MeasuredCpi > 0) _lastCpi = d.MeasuredCpi;
+                if (d.MeasuredCpi > 0) { _lastCpi = d.MeasuredCpi; AppServices.RememberDpi(vidPid, d.MeasuredCpi); }
                 _result = d;
                 break;
             case Mode.Accel:
@@ -169,6 +174,9 @@ public sealed class SensorPage : PageBase
                 _result = SensorAnalyzer.MeasureTracking(snapshot, S.Freq, cpi);
                 break;
         }
+        _resultCpi = _result is DpiResult { MeasuredCpi: > 0 } dr && claimed <= 0 ? dr.MeasuredCpi : cpi;
+        if (_resultMode != Mode.Dpi && claimed <= 0 && remembered > 0 && _result is AccelResult or TrackingResult)
+            (_result is AccelResult ar ? ar.Notes : ((TrackingResult)_result).Notes).Insert(0, Note.Of(NoteLevel.Info, "sensor.cpi.saved", Math.Round(remembered)));
         AddCaptureNotes(_result switch { DpiResult x => x.Notes, AccelResult x => x.Notes, TrackingResult x => x.Notes, _ => null });
         _status.Text = L.T("ui.done") + "  " + S.NameOf(_recDevice);
         _paths.SetStrokes(StrokesOf(_result).Select(s => new MotionReportsSlice(snapshot, s.Start, s.End)).ToList());
@@ -190,7 +198,7 @@ public sealed class SensorPage : PageBase
         _strokes.Items.Clear();
         if (_result == null) { _headline.Text = ""; _notes.Clear(); _tiles.Show(Array.Empty<Metric>()); return; }
         _tiles.Show(Summary.For(_result), m => m.Name == "Tracking losses" && m.Value > 0 ? UiKit.Bad : null);
-        double cpi = (double)_claimed.Value > 0 ? (double)_claimed.Value : _lastCpi;
+        double cpi = _resultCpi;
         double toMs = cpi > 0 ? 0.0254 / cpi : 0;
         switch (_result)
         {

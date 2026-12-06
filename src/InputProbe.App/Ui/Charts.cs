@@ -30,6 +30,7 @@ public sealed class IntervalChart : Control
     public void SetData(DeliveryResult? data)
     {
         _data = data;
+        _hover = -1;
         _x0 = 0;
         _x1 = data == null ? 1 : Math.Max(data.DurationS, 0.001);
         Invalidate(true);
@@ -75,10 +76,46 @@ public sealed class IntervalChart : Control
             double shift = -(e.X - _dragX) / (double)Math.Max(1, w) * span;
             _x0 = Math.Clamp(_dragX0 + shift, 0, full - span);
             _x1 = _x0 + span;
+            _hover = -1;
             Invalidate(true);
         }
+        else UpdateHover(e.X);
         base.OnMouseMove(e);
     }
+
+    protected override void OnMouseLeave(EventArgs e)
+    {
+        if (_hover >= 0) { _hover = -1; Invalidate(); }
+        base.OnMouseLeave(e);
+    }
+
+    private int _hover = -1;
+
+    /// <summary>The report under the cursor: within ±4 px, the longest interval, so a spike is easy to catch.</summary>
+    private void UpdateHover(int mouseX)
+    {
+        int old = _hover;
+        _hover = -1;
+        var d = _data;
+        int w = Width - PadL - PadR;
+        if (d != null && d.TimeS.Length > 1 && w > 20 && mouseX >= PadL && mouseX <= PadL + w)
+        {
+            double perPx = (_x1 - _x0) / w;
+            double t = _x0 + (mouseX - PadL) * perPx;
+            int lo = Array.BinarySearch(d.TimeS, t - 4 * perPx); if (lo < 0) lo = ~lo;
+            int hi = Array.BinarySearch(d.TimeS, t + 4 * perPx); if (hi < 0) hi = ~hi;
+            double best = -1;
+            for (int i = Math.Max(1, lo); i < Math.Min(hi, d.TimeS.Length); i++)
+                if (d.IntervalUs[i] > best) { best = d.IntervalUs[i]; _hover = i; }
+        }
+        if (_hover != old) Invalidate();
+    }
+
+    private static string ClassName(IntervalClass c) => c switch
+    {
+        IntervalClass.OnTime => "On time", IntervalClass.Late => "Gap", IntervalClass.Delayed => "Delayed",
+        IntervalClass.Batched => "Batched", _ => "Slow-movement pause",
+    };
 
     protected override void OnDoubleClick(EventArgs e)
     {
@@ -133,6 +170,27 @@ public sealed class IntervalChart : Control
             var size = g.MeasureString(label, Font);
             float lx = Math.Min(x + 4, PadL + w - size.Width - 2);
             g.DrawString(label, Font, rb, lx, PadT + 2);
+        }
+
+        // Hovered report: a ring on the point and its time, interval and class.
+        if (_hover > 0 && _hover < d.TimeS.Length && d.TimeS[_hover] >= _x0 && d.TimeS[_hover] <= _x1)
+        {
+            double v = d.Classes[_hover] == IntervalClass.Batched ? 0 : d.IntervalUs[_hover];
+            int px = PadL + (int)((d.TimeS[_hover] - _x0) / span * w);
+            int py = PadT + h - (int)(Math.Min(v, yMax) / yMax * h);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using var ring = new Pen(Theme.P.Text, 1.5f);
+            g.DrawEllipse(ring, px - 4, py - 4, 8, 8);
+            string text = $"{d.TimeS[_hover]:0.0000} s · {v:0} µs ({v / T:0.00}×) · {ClassName(d.Classes[_hover])}";
+            var size = g.MeasureString(text, Font);
+            float bx = Math.Clamp(px + 10, PadL + 2, PadL + w - size.Width - 8);
+            float by = Math.Clamp(py - size.Height - 10, PadT + 2, PadT + h - size.Height - 6);
+            using var back = new SolidBrush(Color.FromArgb(230, Theme.P.Surface));
+            using var border = new Pen(Theme.P.Border);
+            g.FillRectangle(back, bx - 4, by - 2, size.Width + 8, size.Height + 4);
+            g.DrawRectangle(border, bx - 4, by - 2, size.Width + 8, size.Height + 4);
+            using var tb = new SolidBrush(Theme.P.Text);
+            g.DrawString(text, Font, tb, bx, by);
         }
     }
 
