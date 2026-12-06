@@ -33,12 +33,29 @@ public sealed class DeliveryPage : PageBase
     private DeliveryResult? _result;
     private DeviceInfo? _resultDevice;
 
+    // ---------- Wake-up: rest, then a sharp move; how the reports resume ----------
+    private enum WakeState { Off, Quiet, Armed, Recording }
+    private readonly Button _wakeStart, _wakeReport;
+    private readonly ComboBox _wakeIdle = UiKit.Combo(90);
+    private readonly Label _lWake = UiKit.Wrap(), _lWakeIdle = UiKit.Text();
+    private readonly Label _wakeStatus = UiKit.Text("", UiKit.Medium);
+    private readonly TileGrid _wakeTiles = new();
+    private readonly NotesView _wakeNotes = new() { Height = 0, Dock = DockStyle.Top };
+    private WakeState _wake;
+    private IntPtr _wakeDevice;
+    private long _wakeQuietSince, _wakeAt;
+    private readonly List<TimedReport> _wakeRec = new();
+    private WakeResult? _wakeResult;
+    private DeviceInfo? _wakeResultDevice;
+
     public DeliveryPage(AppServices s) : base(s)
     {
         _start = UiKit.Primary("", (_, _) => StartStop());
         _save = UiKit.Button("", (_, _) => Save());
         _save.Enabled = false;
         _report = ReportButton(() => CopyReport(Current(), _status));
+        _wakeStart = UiKit.Button("", (_, _) => WakeStartStop());
+        _wakeReport = ReportButton(() => CopyReport(WakeCurrent(), _wakeStatus));
 
         // Docked top-to-bottom: add in reverse order.
         // Result: the score ring on the left, the numbers as tiles on the right.
@@ -52,7 +69,8 @@ public sealed class DeliveryPage : PageBase
         Stack(
             Card(UiKit.Row(_lDevice, _device, _lDuration, _duration, _lTarget, _target), UiKit.Row(_start, _save, _report, _live), _howto),
             Card(UiKit.Row(_status), result, _notes),
-            Card(UiKit.Row(_chartCaption), _chart, UiKit.Row(_histCaption), _hist));
+            Card(UiKit.Row(_chartCaption), _chart, UiKit.Row(_histCaption), _hist),
+            Card(UiKit.Row(_lWake), UiKit.Row(_lWakeIdle, _wakeIdle, _wakeStart, _wakeReport), UiKit.Row(_wakeStatus), _wakeTiles, _wakeNotes));
 
         S.DevicesChanged += () => FillDevices(_device, d => d.Kind == InputKind.Mouse);
         ApplyLanguage();
@@ -70,6 +88,11 @@ public sealed class DeliveryPage : PageBase
         _howto.ApplyLanguage();
         _chartCaption.Text = L.T("dl.chart") + " " + L.T("dl.zoom");
         _histCaption.Text = L.T("dl.hist");
+        _lWake.Text = L.T("wake.about");
+        _lWakeIdle.Text = L.T("wake.idle");
+        _wakeReport.Text = L.T("ui.report");
+        FillDurations(_wakeIdle, new[] { 5, 10, 30, 60 }, manual: false, defaultIndex: 1);
+        RenderWake();
         FillDevices(_device, d => d.Kind == InputKind.Mouse);
         FillDurations(_duration, new[] { 5, 10, 20, 30 }, manual: false, defaultIndex: 1);
         int keep = Math.Max(0, _target.SelectedIndex);
@@ -84,6 +107,11 @@ public sealed class DeliveryPage : PageBase
     private void UpdateButtons()
     {
         _start.Text = _state == RecState.Idle ? L.T("ui.start") : L.T("ui.stop");
+        _start.Enabled = _wake == WakeState.Off;
+        _wakeStart.Text = _wake == WakeState.Off ? L.T("wake.start") : L.T("ui.stop");
+        _wakeStart.Enabled = _state == RecState.Idle;
+        _wakeIdle.Enabled = _wake == WakeState.Off;
+        _wakeReport.Enabled = _wake == WakeState.Off && _wakeResult != null;
         _device.Enabled = _duration.Enabled = _target.Enabled = _state == RecState.Idle;
         _save.Enabled = _state == RecState.Idle && _result != null && _result.Status != DeliveryStatus.Invalid;
         if (_preview) _save.Enabled = false;
@@ -108,6 +136,7 @@ public sealed class DeliveryPage : PageBase
 
     public override void OnEvents(List<InputEvent> events)
     {
+        if (_wake != WakeState.Off) { WakeEvents(events); return; }
         if (_state == RecState.Idle) return;
         foreach (var e in events)
         {
@@ -133,6 +162,7 @@ public sealed class DeliveryPage : PageBase
     {
         IntPtr shown = _state != RecState.Idle && _recDevice != IntPtr.Zero ? _recDevice : (Selected<IntPtr>(_device) is var h && h != IntPtr.Zero ? h : S.LastMovedMouse);
         _live.Text = shown == IntPtr.Zero ? "" : L.F("ui.live.rate", S.LiveRate(shown));
+        if (_wake != WakeState.Off) { WakeTick(); return; }
         if (_state == RecState.Recording)
         {
             double left = _recSeconds - Seconds(Now - _recStart);
@@ -144,7 +174,86 @@ public sealed class DeliveryPage : PageBase
     public override void OnHidden()
     {
         if (_state != RecState.Idle) { _state = RecState.Idle; _rec.Clear(); _status.Text = L.T("ui.tab.left"); UpdateButtons(); }
+        if (_wake != WakeState.Off) { _wake = WakeState.Off; _wakeStatus.Text = L.T("ui.tab.left"); UpdateButtons(); }
     }
+
+    private void WakeStartStop()
+    {
+        if (_wake != WakeState.Off) { _wake = WakeState.Off; _wakeStatus.Text = L.T("ui.nothing"); _wakeStatus.ForeColor = UiKit.Muted; UpdateButtons(); return; }
+        _wakeDevice = Selected<IntPtr>(_device);
+        _wakeQuietSince = Now;
+        _wakeRec.Clear();
+        _wake = WakeState.Quiet;
+        _wakeStatus.ForeColor = UiKit.Accent;
+        UpdateButtons();
+        WakeTick();
+    }
+
+    private bool IsWakeMouse(in InputEvent e) =>
+        e.Kind == InputKind.Mouse && e.Device != IntPtr.Zero && !e.Absolute && (_wakeDevice == IntPtr.Zero || e.Device == _wakeDevice);
+
+    private void WakeEvents(List<InputEvent> events)
+    {
+        foreach (var e in events)
+        {
+            if (!IsWakeMouse(e)) continue;
+            switch (_wake)
+            {
+                case WakeState.Quiet:
+                    _wakeQuietSince = e.Ticks; // moved too soon: the rest starts again
+                    break;
+                case WakeState.Armed:
+                    if (!e.HasMotion) continue;
+                    _wakeDevice = e.Device;
+                    _wakeAt = e.Ticks;
+                    _wake = WakeState.Recording;
+                    _wakeRec.Add(new TimedReport(e.Ticks, e.Batched, Math.Abs(e.Dx) + Math.Abs(e.Dy)));
+                    break;
+                case WakeState.Recording:
+                    if (e.Device != _wakeDevice) continue;
+                    if (e.Ticks - _wakeAt > 0.6 * S.Freq) { WakeFinish(); return; }
+                    _wakeRec.Add(new TimedReport(e.Ticks, e.Batched, Math.Abs(e.Dx) + Math.Abs(e.Dy)));
+                    break;
+            }
+        }
+    }
+
+    private void WakeTick()
+    {
+        double need = Selected<int>(_wakeIdle);
+        switch (_wake)
+        {
+            case WakeState.Quiet:
+                double left = need - Seconds(Now - _wakeQuietSince);
+                if (left <= 0) { _wake = WakeState.Armed; _wakeStatus.Text = L.T("wake.go"); _wakeStatus.ForeColor = UiKit.Good; }
+                else _wakeStatus.Text = L.F("wake.quiet", left);
+                break;
+            case WakeState.Recording:
+                if (Now - _wakeAt > 1.0 * S.Freq) WakeFinish(); // the mouse stopped early
+                break;
+        }
+    }
+
+    private void WakeFinish()
+    {
+        _wake = WakeState.Off;
+        _wakeResult = WakeAnalyzer.Analyze(_wakeRec.ToList(), S.Freq, Seconds(_wakeAt - _wakeQuietSince));
+        _wakeResultDevice = S.Find(_wakeDevice);
+        _wakeStatus.Text = L.T("ui.done") + "  " + S.NameOf(_wakeDevice);
+        _wakeStatus.ForeColor = UiKit.Muted;
+        UpdateButtons();
+        RenderWake();
+        if (_wakeResult.ReportsFirst100Ms > 0) SaveToHistory(WakeCurrent(), _wakeStatus);
+    }
+
+    private void RenderWake()
+    {
+        if (_wakeResult == null) { _wakeTiles.Show(Array.Empty<Metric>()); _wakeNotes.Clear(); return; }
+        _wakeTiles.Show(Summary.For(_wakeResult), m => m.Name == "Settle time" && m.Value > 25 ? UiKit.Warn : null);
+        _wakeNotes.Show(_wakeResult.Notes);
+    }
+
+    private (ExportHeader, object)? WakeCurrent() => _wakeResult == null ? null : (S.Header("mouse-wakeup", _wakeResultDevice), _wakeResult);
 
     private void Finish()
     {

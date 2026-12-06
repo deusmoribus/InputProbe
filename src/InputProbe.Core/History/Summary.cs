@@ -27,6 +27,15 @@ public static class Summary
             new("Fast speed", a.FastSpeedMs, "m/s", Better.None, "0.00"),
             new("Passes", a.Strokes.Count(s => !s.Excluded), "", Better.None, "0"),
         },
+        WakeResult w => new()
+        {
+            new("Rest before", w.IdleBeforeS, "s", Better.None, "0.0"),
+            new("Report rate", w.NominalHz, "Hz", Better.None, "0"),
+            new("Settle time", w.SettleMs, "ms", Better.Lower, "0.0"),
+            new("First interval", w.FirstIntervalMs, "ms", Better.Lower, "0.00"),
+            new("First 100 ms", w.ExpectedFirst100Ms > 0 ? Math.Min(100, 100.0 * w.ReportsFirst100Ms / w.ExpectedFirst100Ms) : double.NaN, "%", Better.Higher, "0"),
+            new("Batched in first 100 ms", w.BatchedFirst100Ms, "", Better.Lower, "0"),
+        },
         TrackingResult t => new()
         {
             new("Peak speed", t.PeakSpeedMs > 0 ? t.PeakSpeedMs : double.NaN, "m/s", Better.None, "0.00"),
@@ -48,6 +57,8 @@ public static class Summary
             new("Short presses", s.Switches.Sum(x => x.ShortPresses), "", Better.Lower, "0"),
             new("Max CPS", s.MaxPerSecond, "", Better.None, "0"),
             new("Min gap", s.Switches.Select(x => x.MinReleaseToPressMs).Where(v => !double.IsNaN(v)).DefaultIfEmpty(double.NaN).Min(), "ms", Better.Higher, "0.0"),
+            new("Wheel notches", s.Wheel is { Events: > 0 } w ? w.Notches : double.NaN, "", Better.None, "0"),
+            new("Wheel reversals", s.Wheel is { Events: > 0 } w2 ? w2.Reversals : double.NaN, "", Better.Lower, "0"),
         },
         IdleResult i => new()
         {

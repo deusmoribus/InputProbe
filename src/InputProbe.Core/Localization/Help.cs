@@ -36,13 +36,21 @@ public static partial class L
 • Delayed — длинный интервал, за которым следующие отчёты пришли быстрее и догнали сетку: отчёт опоздал, но не потерян. Это задержка на стороне ПК, в оценку как пропуск не входит.
 • Slow-movement pauses — паузы, когда мышь двигалась так медленно, что ей нечего было отправить. Это не ошибка и в оценку не входит.
 • Batched — отчёты, которые Windows отдала программе одной пачкой. Это признак задержки в системе (загрузка CPU, драйверы), а не в мыши.
-• Stall — замирание: пауза длиннее 8 периодов и 4 мс при быстром движении.
 • Longest gap — самый длинный интервал (пропуск или Delayed) и на какой секунде прогона он был (его видно на графике).
 • Stalls — интервалы длиннее 8 периодов (не меньше 4 мс): курсор в этот момент замирает, даже если отчёты потом пришли пачкой. Входят в оценку.
 
 ## График
-Каждая точка — один интервал. Зелёные — вовремя, красные — пропуски, серые — паузы от медленного движения, синие — пачки. Пунктир — номинальный период. Ровная зелёная полоса у пунктира — идеальный результат.
-Колесо мыши приближает участок, перетаскивание сдвигает, двойной клик возвращает весь прогон. Красная пунктирная линия — Longest gap.
+Каждая точка — один интервал. Зелёные — вовремя, красные — пропуски, оранжевые — Delayed, серые — паузы от медленного движения, синие — пачки. Пунктир — номинальный период. Ровная зелёная полоса у пунктира — идеальный результат.
+Колесо мыши приближает участок, перетаскивание сдвигает, двойной клик возвращает весь прогон. Красная пунктирная линия — Longest gap. Наведите курсор на точку — появятся её время, длина и тип.
+
+## Wake-up
+1. Внизу вкладки выберите, сколько мышь должна лежать (беспроводные засыпают через 5–60 с), и нажмите Wake-up.
+2. Не трогайте мышь, пока идёт отсчёт. Если сдвинете — отсчёт начнётся заново.
+3. Когда появится «Теперь резко сдвиньте мышь», резко сдвиньте её и водите ещё около секунды.
+• Settle time — через сколько миллисекунд после первого отчёта интервалы стали ровными. До 25 мс — мышь просыпается почти сразу.
+• First interval — интервал между первым и вторым отчётом после покоя.
+• First 100 ms — сколько отчётов пришло за первые 100 мс от ожидаемого при ровной частоте.
+• Batched in first 100 ms — сколько из них пришло пачкой, накопившись, пока мышь просыпалась.
 
 ## Histogram
 Под графиком — сколько интервалов какой длины, в периодах (T). У ровной мыши почти всё в одном узком столбике на 1,0T. Столбики около 2T, 3T — пропуски; слева от 0,5T — отчёты, пришедшие почти вместе. Высота в логарифмической шкале, чтобы были видны и редкие случаи.
@@ -72,13 +80,21 @@ public static partial class L
 • Delayed — a long interval after which the next reports came sooner and caught up: the report was late, not lost. This is a delay on the PC side and is not scored as a gap.
 • Slow-movement pauses — pauses when the mouse moved so slowly it had nothing to send. Not an error and not scored.
 • Batched — reports Windows handed over together. A sign of delay in the system (CPU load, drivers), not in the mouse.
-• Stall — a pause longer than 8 periods and 4 ms while moving fast.
 • Longest gap — the longest interval (a gap or a delayed report) and the second of the run it happened at (visible on the chart).
 • Stalls — intervals longer than 8 periods (at least 4 ms): the cursor freezes for that moment even if the reports then arrive in a batch. Scored.
 
 ## Chart
-Each dot is one interval. Green — on time, red — gaps, grey — slow-movement pauses, blue — batches. The dashed line is the nominal period. A flat green band on the dashed line is a perfect result.
-The mouse wheel zooms in, dragging pans, double-click shows the whole run again. The red dotted line marks the longest gap.
+Each dot is one interval. Green — on time, red — gaps, orange — delayed, grey — slow-movement pauses, blue — batches. The dashed line is the nominal period. A flat green band on the dashed line is a perfect result.
+The mouse wheel zooms in, dragging pans, double-click shows the whole run again. The red dotted line marks the longest gap. Hover over a dot to see its time, length and kind.
+
+## Wake-up
+1. At the bottom of the tab pick how long the mouse must rest (wireless mice fall asleep after 5–60 s) and press Wake-up.
+2. Do not touch the mouse while the countdown runs. If you move it, the countdown starts again.
+3. When "Now move the mouse sharply" appears, move it sharply and keep moving for about a second.
+• Settle time — how many milliseconds after the first report the intervals became steady. Up to 25 ms means the mouse wakes almost at once.
+• First interval — the interval between the first and second report after the rest.
+• First 100 ms — how many reports arrived in the first 100 ms, of those a steady rate would give.
+• Batched in first 100 ms — how many of them arrived in a batch, queued while the mouse was waking.
 
 ## Histogram
 Below the chart: how many intervals of each length, in periods (T). A steady mouse has almost everything in one narrow bar at 1.0T. Bars around 2T, 3T are gaps; left of 0.5T are reports that arrived almost together. Heights are logarithmic so rare cases stay visible.
@@ -183,6 +199,7 @@ A ruler and two hard stops: e.g. two thick books on the pad. The mouse body shou
 • Peak speed — наибольшая скорость за 4 мс окно, м/с (или отсчётов/с без DPI). Резкий рывок рукой — обычно 2–5 м/с.
 • Straightness — среднее отклонение пути от прямой линии, в % длины прохода. У руки обычно 0,5–2%. У сенсора с angle snapping (искусственным «спрямлением») было бы почти 0.
 • Tracking losses — срывы трекинга: один отчёт посреди быстрого движения вдруг указывает назад. Так бывает, когда сенсор теряет поверхность (грязный сенсор, неподходящий или прозрачный коврик, мышь оторвалась). Должно быть 0. Развороты руки срывами не считаются.
+• Angle snapping — если в двух и более длинных проходах поперечная ось не сдвинулась ни на один отсчёт, программа предупредит: рука так ровно не водит, значит, сенсор или ПО мыши выпрямляет линии.
 """,
 """
 ## How to measure
@@ -196,6 +213,7 @@ A ruler and two hard stops: e.g. two thick books on the pad. The mouse body shou
 • Peak speed — the highest speed over a 4 ms window, m/s (or counts/s without DPI). A sharp flick by hand is usually 2–5 m/s.
 • Straightness — the average deviation of the path from a straight line, in % of the pass length. A hand is typically 0.5–2%. A sensor with angle snapping (artificial straightening) would be close to 0.
 • Tracking losses — a single report in the middle of a fast movement suddenly points backwards. This happens when the sensor loses the surface (dirty sensor, unsuitable or glass pad, mouse lifted). Should be 0. Turning around is not counted.
+• Angle snapping — if in two or more long swipes the cross axis did not move a single count, you get a warning: a hand is never that straight, so the sensor or the mouse software is straightening lines.
 """),
 
         // =====================================================================================================
@@ -211,6 +229,7 @@ A ruler and two hard stops: e.g. two thick books on the pad. The mouse body shou
 4. Затем 5–10 секунд кликайте как можно быстрее — так проверяется Max CPS и дребезг на скорости.
 5. Если кнопка уже иногда «даблкликает» сама — кликайте ей подольше, дребезг проявляется не каждый раз.
 6. Закончите пробелом или кнопкой «Стоп». Клик по «Стоп» в результат не попадает. Считается одна мышь — та, которой вы кликнули первой.
+7. Колесо: прокрутите по одному щелчку 20–30 раз вниз, потом вверх, затем несколько раз быстро.
 
 ## Что значат показатели
 • Presses — сколько нажатий засчитано.
@@ -219,6 +238,7 @@ A ruler and two hard stops: e.g. two thick books on the pad. The mouse body shou
 • Chatter — кнопка отпустилась и нажалась снова быстрее порога. Если вы кликали один раз, а засчитано два — это дребезг: переключатель изнашивается или у мыши маленький debounce. Должно быть 0.
 • Short presses — нажатия короче 4 мс. Палец так коротко не нажимает — это ложное срабатывание.
 • Max CPS — максимум кликов за одну секунду.
+• Wheel reversals — сколько раз колесо посреди прокрутки шагнуло в обратную сторону (страница дёрнулась назад). Так изнашивается энкодер колеса. Должно быть 0.
 • Chatter threshold — граница между «двойным кликом от дребезга» и «быстрым кликом человека». 30 мс подходит почти всем. Если вы очень быстро кликаете (jitter/butterfly) и получаете ложный Chatter — опустите порог до 15–20 мс.
 """,
 """
@@ -229,6 +249,7 @@ A ruler and two hard stops: e.g. two thick books on the pad. The mouse body shou
 4. Then click as fast as you can for 5–10 seconds — this checks Max CPS and chatter at speed.
 5. If a button already double-clicks by itself sometimes, click it for longer: chatter does not show every time.
 6. Finish with Space or the Stop button. The click on Stop is not counted. One mouse is measured: the one you clicked first.
+7. Wheel: scroll one notch at a time 20–30 times down, then up, then a few times fast.
 
 ## What the numbers mean
 • Presses — how many presses were counted.
@@ -237,6 +258,7 @@ A ruler and two hard stops: e.g. two thick books on the pad. The mouse body shou
 • Chatter — the button released and pressed again faster than the threshold. If you clicked once but two clicks were counted, that is chatter: the switch is wearing out or the mouse's debounce is too short. Should be 0.
 • Short presses — presses shorter than 4 ms. A finger does not press that briefly — it is a false trigger.
 • Max CPS — the most clicks within one second.
+• Wheel reversals — how many times the wheel stepped the wrong way in the middle of a scroll (the page jumped back). This is how a wheel encoder wears out. Should be 0.
 • Chatter threshold — the line between "a double click from bouncing" and "a fast human click". 30 ms suits almost everyone. If you click very fast (jitter/butterfly) and get false chatter, lower it to 15–20 ms.
 """),
 
@@ -251,7 +273,8 @@ A ruler and two hard stops: e.g. two thick books on the pad. The mouse body shou
 2. Chatter: 10–15 секунд печатайте обычный текст. Если какая-то клавиша иногда печатает символ дважды — понажимайте именно её.
 3. Rollover: зажмите одновременно как можно больше клавиш — например, всеми пальцами ряд ASDF…JKL и подержите 1–2 секунды. Строка Held now покажет, сколько распознано.
 4. Polling rate: несколько секунд колотите ладонью по группе клавиш сразу, много раз.
-5. Нажмите «Стоп» мышью или дождитесь конца.
+5. Нажмите «Стоп» мышью или дождитесь конца. Если переключиться на другое окно, тест остановится сам.
+6. Схема клавиатуры показывает: синим — зажатые сейчас, зелёным — уже нажатые, жёлтым — с Short presses, красным — с Chatter. Так сразу видно клавишу, которая не срабатывает.
 
 ## Что значат показатели
 • Presses — сколько нажатий засчитано.
@@ -269,7 +292,8 @@ A ruler and two hard stops: e.g. two thick books on the pad. The mouse body shou
 2. Chatter: type normal text for 10–15 seconds. If some key sometimes types twice, press that one a lot.
 3. Rollover: hold down as many keys as you can at once — e.g. the ASDF…JKL row with all fingers — for 1–2 seconds. The Held now line shows how many registered.
 4. Polling rate: mash a group of keys with your palm many times for a few seconds.
-5. Press Stop with the mouse or wait for the end.
+5. Press Stop with the mouse or wait for the end. Switching to another window stops the test by itself.
+6. The keyboard map shows keys held now in blue, already pressed in green, with short presses in yellow and with chatter in red, so a key that does not register stands out.
 
 ## What the numbers mean
 • Presses — how many presses were counted.
@@ -284,12 +308,12 @@ A ruler and two hard stops: e.g. two thick books on the pad. The mouse body shou
 
         // =====================================================================================================
         ["help.pad.sum"] = (
-            "Controller — Delivery (ровность отчётов), Stick Drift (дрейф стиков) и Range & Triggers (ход стиков и курков). XInput видит и виртуальные геймпады Steam Input / DS4Windows.",
-            "Controller — Delivery (report steadiness), Stick Drift and Range & Triggers. XInput also sees virtual pads from Steam Input / DS4Windows."),
+            "Controller — Delivery (ровность отчётов), Stick Drift (дрейф стиков), Range & Triggers (ход стиков и курков) и Buttons (дребезг кнопок). XInput видит и виртуальные геймпады Steam Input / DS4Windows.",
+            "Controller — Delivery (report steadiness), Stick Drift, Range & Triggers and Buttons (button chatter). XInput also sees virtual pads from Steam Input / DS4Windows."),
         ["help.pad.body"] = (
 """
 ## Источник
-• XInput — для Xbox-совместимых геймпадов и виртуальных (Steam Input, DS4Windows, ViGEm). Даёт положение стиков, курков и кнопок, поэтому работают все три теста.
+• XInput — для Xbox-совместимых геймпадов и виртуальных (Steam Input, DS4Windows, ViGEm). Даёт положение стиков, курков и кнопок, поэтому работают все тесты.
 • HID — физическое устройство напрямую, в обход драйверов-эмуляторов. Точный тайминг (Delivery), а у DualSense, DualShock 4, Switch Pro и обычных HID-геймпадов — ещё и стики с курками, прочитанные из их отчётов (best effort: какие оси куда, написано под видом стиков).
 
 ## Как измерять
@@ -297,19 +321,22 @@ A ruler and two hard stops: e.g. two thick books on the pad. The mouse body shou
 2. Delivery: нажмите кнопку теста и непрерывно вращайте оба стика полными кругами 10 с. Запись начнётся, когда движение станет непрерывным.
 3. Stick Drift: положите геймпад на стол, нажмите кнопку теста и 10 с ничего не трогайте.
 4. Range & Triggers: нажмите кнопку теста, затем медленно обведите каждый стик по самому краю 2–3 круга и плавно выжмите оба курка до упора. На виде стиков появится оранжевый контур фактического хода.
+5. Buttons: нажмите кнопку теста и 20 с нажимайте все кнопки по очереди, по 10–20 раз каждую, особенно бамперы и L3/R3. Во время любого теста его кнопка становится «Стоп».
 
 ## Что значат показатели
 • Delivery score, Report rate, IQR, p99 и остальное — то же, что на вкладке Mouse Delivery. Для XInput отчёт засчитывается, когда меняется состояние, поэтому вращать стики нужно всё время.
 • Offset — среднее положение стика в покое, % от полного хода. До 3% — в центре, 3–8% — смещение, которое скрывает мёртвая зона игры, больше 8% — Drift (персонаж может «ехать» сам).
 • Noise — дрожание значения в покое. Больше 1% — заметный шум.
 • Ghost presses — кнопки, которые «нажались» сами, пока геймпад лежал.
+• Chatter (Buttons) — кнопка отпустилась и нажалась снова быстрее 30 мс: дребезг изношенной кнопки. Должно быть 0.
 • Outer range — насколько далеко стик доходит до края, % от максимума. 95% и выше — полный ход.
-• Out-of-round — насколько контур хода отличается от круга. До 6% — круглый. Большое значение у некоторых геймпадов — это квадратная форма хода (в диагоналях больше 100%), а не поломка.
+• Out-of-round — насколько контур хода отличается от круга. До 6% — круглый. Если контур квадратный (в диагоналях около 141%), программа так и скажет: это драйвер растягивает ход до квадрата, а не поломка.
+• Trigger steps — сколько разных значений курок выдал по пути до упора. Чем больше, тем плавнее курок.
 • Triggers — максимальное значение курков из 255. Если не доходит до 255 — курок не выжимается полностью или в ПО стоит мёртвая зона.
 """,
 """
 ## Source
-• XInput — for Xbox-compatible pads and virtual ones (Steam Input, DS4Windows, ViGEm). Gives stick, trigger and button positions, so all three tests work.
+• XInput — for Xbox-compatible pads and virtual ones (Steam Input, DS4Windows, ViGEm). Gives stick, trigger and button positions, so all the tests work.
 • HID — the physical device directly, bypassing emulator drivers. Exact timing (Delivery), and for DualSense, DualShock 4, Switch Pro and generic HID pads also sticks and triggers read from their reports (best effort: which axis goes where is shown under the stick view).
 
 ## How to measure
@@ -317,14 +344,17 @@ A ruler and two hard stops: e.g. two thick books on the pad. The mouse body shou
 2. Delivery: press the test button and rotate both sticks in full circles continuously for 10 s. Recording starts once the movement is continuous.
 3. Stick Drift: put the pad on the table, press the test button and touch nothing for 10 s.
 4. Range & Triggers: press the test button, then slowly circle each stick along its very edge 2–3 times and pull both triggers all the way. An orange outline of the actual travel appears on the stick view.
+5. Buttons: press the test button and for 20 s press every button in turn, 10–20 times each, the bumpers and L3/R3 especially. During any test its button becomes Stop.
 
 ## What the numbers mean
 • Delivery score, report rate, IQR, p99 and the rest — the same as on the Mouse Delivery tab. For XInput a report counts when the state changes, so keep the sticks moving.
 • Offset — the stick's average position at rest, % of full travel. Up to 3% centred, 3–8% an offset an in-game deadzone hides, above 8% drift (the character may move by itself).
 • Noise — jitter of the value at rest. Above 1% is noticeable.
 • Ghost presses — buttons that pressed by themselves while the pad lay still.
+• Chatter (Buttons) — a button released and pressed again faster than 30 ms: a worn button bouncing. Should be 0.
 • Outer range — how far the stick reaches toward the edge, % of maximum. 95% and above is full travel.
-• Out-of-round — how much the travel outline differs from a circle. Up to 6% is round. A large value on some pads is a square-shaped gate (diagonals above 100%), not a fault.
+• Out-of-round — how much the travel outline differs from a circle. Up to 6% is round. If the outline is a square (diagonals near 141%), you are told so: the driver stretches the travel to a square; it is not a fault.
+• Trigger steps — how many different values the trigger gave on its way to the end. More means a smoother trigger.
 • Triggers — the highest trigger value out of 255. Below 255 means the trigger does not pull fully or the software sets a deadzone.
 """),
 

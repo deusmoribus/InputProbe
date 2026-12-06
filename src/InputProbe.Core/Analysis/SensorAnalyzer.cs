@@ -45,6 +45,8 @@ public sealed class TrackingResult
     public double PeakSpeedMs { get; init; }
     public double PeakSpeedCountsS { get; init; }
     public int Glitches { get; init; }
+    /// <summary>Long swipes with no movement at all across the swipe — what angle snapping does to a hand.</summary>
+    public int AxisLockedStrokes { get; init; }
     public List<Note> Notes { get; init; } = new();
 }
 
@@ -319,6 +321,7 @@ public static class SensorAnalyzer
     public static TrackingResult MeasureTracking(IReadOnlyList<MotionReport> r, long freq, double cpi)
     {
         Guard.NonNegative(cpi, nameof(cpi)); // 0 = unknown
+        r = Guard.InTimeOrder(r, m => m.Ticks); // stroke indices refer to this order
         var strokes = Segment(r, freq);
         var notes = new List<Note>();
         if (strokes.Count == 0)
@@ -337,10 +340,37 @@ public static class SensorAnalyzer
             : Note.Of(NoteLevel.Info, "track.curvy", Math.Round(straight, 2)));
         if (toMs == 0) notes.Add(Note.Of(NoteLevel.Info, "track.nocpi"));
 
+        // Angle snapping straightens lines near an axis. A hand cannot swipe thousands of counts without drifting
+        // across: at 400 DPI 2000 counts is 13 cm, and a hand wanders millimetres — tens of counts — over that.
+        // Swipes where the cross axis never moved at all are therefore counted; two or more is reported.
+        int locked = strokes.Count(s => IsAxisLocked(r, s));
+        if (locked >= 2) notes.Add(Note.Of(NoteLevel.Warning, "track.snapping", locked, strokes.Count(s => s.PathCounts >= MinSnapCounts)));
+
         return new TrackingResult
         {
             Strokes = strokes, MedianStraightnessPct = straight, PeakSpeedCountsS = peak,
-            PeakSpeedMs = peak * toMs, Glitches = glitches, Notes = notes,
+            PeakSpeedMs = peak * toMs, Glitches = glitches, AxisLockedStrokes = locked, Notes = notes,
         };
+    }
+
+    public const double MinSnapCounts = 2000;
+
+    /// <summary>A long swipe whose cross axis (the one it moved less along) reported motion in at most 1 % of its
+    /// reports and ended within 2 counts of where it started.</summary>
+    public static bool IsAxisLocked(IReadOnlyList<MotionReport> r, Stroke s)
+    {
+        if (s.PathCounts < MinSnapCounts) return false;
+        bool alongX = Math.Abs(s.NetX) >= Math.Abs(s.NetY);
+        int moving = 0, cross = 0;
+        long crossNet = 0;
+        for (int i = s.Start; i <= s.End && i < r.Count; i++)
+        {
+            if (r[i].Dx == 0 && r[i].Dy == 0) continue;
+            moving++;
+            int c = alongX ? r[i].Dy : r[i].Dx;
+            if (c != 0) cross++;
+            crossNet += c;
+        }
+        return moving >= 50 && cross <= moving / 100 && Math.Abs(crossNet) <= 2;
     }
 }

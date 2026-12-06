@@ -13,12 +13,14 @@ namespace InputProbe.App.Pages;
 /// </summary>
 public sealed class GamepadPage : PageBase
 {
-    private enum Test { Delivery, Idle, Range }
+    private enum Test { Delivery, Idle, Range, Buttons }
     private sealed record Source(int Slot, IntPtr Hid); // Slot ≥ 0: XInput, else HID handle
 
     private readonly ComboBox _source = UiKit.Combo(360);
     private readonly Label _lSource = UiKit.Text();
-    private readonly Button _bDelivery, _bIdle, _bRange, _save, _report;
+    private readonly Button _bDelivery, _bIdle, _bRange, _bButtons, _save, _report;
+    private readonly List<SwitchEvent> _btn = new();
+    private int _lastButtons = -1;
     private readonly HelpPanel _howto = new("help.pad.sum", "help.pad.body");
     private readonly Label _status = UiKit.Text("", UiKit.Medium);
     private readonly PadView _pad = new() { Dock = DockStyle.Top, Height = 230 };
@@ -50,11 +52,12 @@ public sealed class GamepadPage : PageBase
         _bDelivery = UiKit.Primary("", (_, _) => StartOrStop(Test.Delivery));
         _bIdle = UiKit.Primary("", (_, _) => StartOrStop(Test.Idle));
         _bRange = UiKit.Primary("", (_, _) => StartOrStop(Test.Range));
+        _bButtons = UiKit.Primary("", (_, _) => StartOrStop(Test.Buttons));
         _save = UiKit.Button("", (_, _) => Save());
         _report = ReportButton(() => CopyReport(CurrentRun(), _status));
 
         Stack(
-            Card(UiKit.Row(_lSource, _source), UiKit.Row(_bDelivery, _bIdle, _bRange, _save, _report), _howto),
+            Card(UiKit.Row(_lSource, _source), UiKit.Row(_bDelivery, _bIdle, _bRange, _bButtons, _save, _report), _howto),
             Card(UiKit.Row(_status), _pad, UiKit.Row(_headline), _tiles, UiKit.Row(_detail), _notes),
             Card(_chart));
 
@@ -123,9 +126,11 @@ public sealed class GamepadPage : PageBase
         _bDelivery.Text = !idle && _test == Test.Delivery ? L.T("ui.stop") : L.T("gp.test.delivery");
         _bIdle.Text = !idle && _test == Test.Idle ? L.T("ui.stop") : L.T("gp.test.idle");
         _bRange.Text = !idle && _test == Test.Range ? L.T("ui.stop") : L.T("gp.test.range");
+        _bButtons.Text = !idle && _test == Test.Buttons ? L.T("ui.stop") : L.T("gp.test.buttons");
         _bDelivery.Enabled = idle || _test == Test.Delivery;
         _bIdle.Enabled = idle || _test == Test.Idle;
         _bRange.Enabled = idle || _test == Test.Range;
+        _bButtons.Enabled = idle || _test == Test.Buttons;
         _source.Enabled = idle;
         _save.Enabled = idle && _result != null;
         _report.Enabled = _save.Enabled;
@@ -149,19 +154,24 @@ public sealed class GamepadPage : PageBase
     {
         var src = Current;
         if (src == null) return;
-        if (test != Test.Delivery && src.Slot < 0 && S.HidDecoder(src.Hid) is not { Map.HasSticks: true })
+        if (test == Test.Buttons && src.Slot < 0 && S.HidDecoder(src.Hid) == null)
+        { _status.Text = L.T("gp.hid.nosticks"); _status.ForeColor = UiKit.Warn; return; }
+        if (test is Test.Idle or Test.Range && src.Slot < 0 && S.HidDecoder(src.Hid) is not { Map.HasSticks: true })
         { _status.Text = L.T("gp.hid.nosticks"); _status.ForeColor = UiKit.Warn; return; }
         _test = test;
         _recSource = src;
         _reports.Clear(); _states.Clear(); _samples.Clear(); _starter = new MotionStartDetector(S.Freq);
+        _btn.Clear();
+        // Start from the buttons as they are now, so the first press is a change, not the baseline.
+        _lastButtons = src.Slot >= 0 ? S.Poller.Latest(src.Slot).Buttons : _hasHidState ? _hidState.Buttons : 0;
         MarkCaptureStart();
-        _recSeconds = test == Test.Range ? 15 : 10;
+        _recSeconds = test switch { Test.Range => 15, Test.Buttons => 20, _ => 10 };
         _pad.SetRange(null, null);
         if (src.Slot >= 0)
         {
             var drop = new List<XInputSample>();
             S.Poller.Drain(drop); // discard anything older than this run
-            S.Poller.Precise = test == Test.Delivery;
+            S.Poller.Precise = test is Test.Delivery or Test.Buttons; // button timing needs the fast poll too
             S.Poller.Recording = true;
         }
         // Delivery waits for the first report so the hands-on start is not counted as a gap.
@@ -186,6 +196,7 @@ public sealed class GamepadPage : PageBase
                 _hidState = st;
                 _hasHidState = true;
                 if (_state == RecState.Recording && _test != Test.Delivery) _states.Add(st);
+                if (_state == RecState.Recording && _test == Test.Buttons) FeedButtons(e.Ticks, st.Buttons);
             }
             if (_state == RecState.Idle || _test != Test.Delivery) continue;
             if (_state == RecState.Waiting) { if (!_starter.Feed(e.Ticks)) continue; _state = RecState.Recording; _recStart = e.Ticks; }
@@ -226,6 +237,7 @@ public sealed class GamepadPage : PageBase
                 if (_state == RecState.Waiting) { if (!_starter.Feed(_samples[i].Ticks)) continue; _state = RecState.Recording; _recStart = _samples[i].Ticks; }
                 if (_samples[i].Ticks >= _recStart) _reports.Add(new TimedReport(_samples[i].Ticks, false, -1));
                 _states.Add(_samples[i].State);
+                if (_test == Test.Buttons && _state == RecState.Recording) FeedButtons(_samples[i].Ticks, _samples[i].State.Buttons);
             }
             // Idle/range also sample the current state at ~60 Hz: a pad at rest sends no new packets.
             if (_test != Test.Delivery && Now - _lastSample > S.Freq / 60)
@@ -244,7 +256,7 @@ public sealed class GamepadPage : PageBase
         {
             double left = _recSeconds - Seconds(Now - _recStart);
             if (left <= 0) { Finish(); return; }
-            _status.Text = L.F("ui.recording", left, _test == Test.Delivery ? _reports.Count : _states.Count);
+            _status.Text = L.F("ui.recording", left, _test switch { Test.Delivery => _reports.Count, Test.Buttons => _btn.Count, _ => _states.Count });
         }
         else if (Seconds(Now - _recStart) > 20) Finish(); // nothing arrived
     }
@@ -261,6 +273,7 @@ public sealed class GamepadPage : PageBase
         {
             Test.Delivery => _reports.Count < 3 ? null : DeliveryAnalyzer.Analyze(_reports.ToList(), S.Freq, 0, motionAware: false),
             Test.Idle => GamepadAnalyzer.Idle(_states.ToList()),
+            Test.Buttons => SwitchAnalyzer.Analyze(_btn.ToList(), S.Freq, SwitchAnalyzer.DefaultChatterMs, "padbtn"),
             _ => GamepadAnalyzer.Range(_states.ToList()),
         };
         if (_result is DeliveryResult d && xinput) d.Notes.Insert(0, Note.Of(NoteLevel.Info, "gp.xinput.note"));
@@ -301,6 +314,14 @@ public sealed class GamepadPage : PageBase
                 _notes.Show(r.Notes);
                 _pad.SetRange(r.Left.BinRadius, r.Right.BinRadius);
                 break;
+            case SwitchResult sw:
+                int chatter = sw.Switches.Sum(s => s.Chatter);
+                _headline.Text = L.T("gp.test.buttons");
+                _headline.ForeColor = chatter > 0 ? UiKit.Bad : sw.TotalPresses > 0 ? UiKit.Good : UiKit.Muted;
+                _detail.Text = string.Join("  ·  ", sw.Switches.Select(s =>
+                    $"{ButtonName(s.Id)}: {s.Presses}" + (s.Chatter > 0 ? $" ({L.F("gp.btn.chatter", s.Chatter)})" : "")));
+                _notes.Show(sw.Notes);
+                break;
             default:
                 _headline.Text = "";
                 _detail.Text = S.Devices.Any(d => d.IsGameController) || Enumerable.Range(0, 4).Any(S.Poller.IsConnected) ? HidNote() : L.T("gp.none");
@@ -309,7 +330,26 @@ public sealed class GamepadPage : PageBase
         }
     }
 
-    private string TestId => _resultTest switch { Test.Delivery => "controller-delivery", Test.Idle => "controller-idle", _ => "controller-range" };
+    private string TestId => _resultTest switch
+    {
+        Test.Delivery => "controller-delivery", Test.Idle => "controller-idle", Test.Buttons => "controller-buttons", _ => "controller-range",
+    };
+
+    /// <summary>Records each button that changed between two states as a press or release.</summary>
+    private void FeedButtons(long ticks, ushort buttons)
+    {
+        if (_lastButtons >= 0)
+        {
+            int changed = buttons ^ _lastButtons;
+            for (int bit = 0; bit < 16; bit++)
+                if ((changed & (1 << bit)) != 0) _btn.Add(new SwitchEvent(ticks, bit, (buttons & (1 << bit)) != 0));
+        }
+        _lastButtons = buttons;
+    }
+
+    private static readonly string[] XInputButtons = { "D-pad ↑", "D-pad ↓", "D-pad ←", "D-pad →", "Start", "Back", "L3", "R3", "LB", "RB", "Guide", "?", "A", "B", "X", "Y" };
+
+    private string ButtonName(int bit) => _recSource is { Slot: >= 0 } && bit < XInputButtons.Length ? XInputButtons[bit] : $"Button {bit + 1}";
 
     private (ExportHeader, object)? CurrentRun()
     {

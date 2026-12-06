@@ -743,6 +743,88 @@ public static class Tests
         Assert.True(md.Contains("Custom plan") && !md.Contains("Ivan"), "a plan name the user typed stays private");
     }
 
+    // ---------- wheel ----------
+    static List<WheelEvent> Scroll(params (int Sign, int Count, double GapMs)[] parts)
+    {
+        var list = new List<WheelEvent>();
+        double t = 0;
+        foreach (var (sign, count, gap) in parts)
+            for (int i = 0; i < count; i++) { t += gap; list.Add(new WheelEvent(Us(t * 1000), sign * WheelAnalyzer.Notch)); }
+        return list;
+    }
+
+    public static void Wheel_ReversalsInsideAScroll()
+    {
+        var clean = WheelAnalyzer.Analyze(Scroll((-1, 30, 40), (1, 30, 400)), F); // down, a pause, then up
+        Assert.True(clean.Reversals == 0 && clean.Notches == 60 && clean.UpNotches == 30, $"clean: {clean.Reversals} rev, {clean.Notches} notches");
+        var one = WheelAnalyzer.Analyze(Scroll((-1, 15, 40), (1, 1, 40), (-1, 15, 40)), F);
+        Assert.True(one.Reversals == 1 && one.Notes.Any(n => n.Key == "wheel.reversal"), "one wrong step");
+        var two = WheelAnalyzer.Analyze(Scroll((-1, 15, 40), (1, 2, 30), (-1, 15, 40)), F);
+        Assert.True(two.Reversals == 1, "two wrong steps in a row are one reversal");
+        var turn = WheelAnalyzer.Analyze(Scroll((-1, 15, 40), (1, 15, 40)), F);
+        Assert.True(turn.Reversals == 0, "turning the wheel back for good is not a reversal");
+        var paused = WheelAnalyzer.Analyze(Scroll((-1, 15, 40), (1, 1, 500), (-1, 15, 500)), F);
+        Assert.True(paused.Reversals == 0, "a single step after a pause is the hand, not the encoder");
+        var hires = WheelAnalyzer.Analyze(new List<WheelEvent> { new(0, -40), new(Us(5000), -40), new(Us(10000), -40) }, F);
+        Assert.True(hires.HighResolution && Math.Abs(hires.Notches - 1) < 1e-9, "high-resolution wheel");
+        Assert.True(WheelAnalyzer.Analyze(new List<WheelEvent>(), F).Notes.Single().Key == "wheel.none", "no wheel");
+    }
+
+    // ---------- angle snapping ----------
+    static List<MotionReport> Swipes(params Func<int, (int Dx, int Dy)>[] strokes)
+    {
+        var list = new List<MotionReport>();
+        double t = 0;
+        foreach (var s in strokes)
+        {
+            for (int i = 0; i < 300; i++) { t += 1000; var (dx, dy) = s(i); list.Add(new MotionReport(Us(t), dx, dy)); }
+            t += 300_000; // a pause between swipes
+        }
+        return list;
+    }
+
+    public static void Tracking_AngleSnapping_OnlyWhenPerfectlyStraight()
+    {
+        var rnd = new Random(3);
+        (int, int) Hand(int i) => (10, rnd.Next(12) == 0 ? (rnd.Next(2) == 0 ? 1 : -1) : 0); // a real hand drifts across
+        (int, int) Snapped(int i) => (10, 0);
+        var human = SensorAnalyzer.MeasureTracking(Swipes(Hand, Hand, Hand), F, 0);
+        Assert.True(human.AxisLockedStrokes == 0 && !human.Notes.Any(n => n.Key == "track.snapping"), "a hand is not snapped");
+        var snapped = SensorAnalyzer.MeasureTracking(Swipes(Snapped, Snapped, Hand), F, 0);
+        Assert.True(snapped.AxisLockedStrokes == 2 && snapped.Notes.Any(n => n.Key == "track.snapping"), $"snapped: {snapped.AxisLockedStrokes}");
+        var shortOnes = SensorAnalyzer.MeasureTracking(Swipes(i => (5, 0), i => (5, 0)), F, 0); // 1500 counts: too short to tell
+        Assert.True(shortOnes.AxisLockedStrokes == 0, "short swipes are not judged");
+    }
+
+    // ---------- wake-up ----------
+    public static void Wake_SettleAndBatches()
+    {
+        // Asleep: 5 reports at once, then 3 ms intervals for 30 ms, then a steady 1000 Hz.
+        var r = new List<TimedReport>();
+        for (int i = 0; i < 5; i++) r.Add(new TimedReport(0, i > 0, 10));
+        double t = 0;
+        for (int i = 0; i < 10; i++) { t += 3000; r.Add(new TimedReport(Us(t), false, 10)); }
+        double settledAt = t;
+        while (t < 600_000) { t += 1000; r.Add(new TimedReport(Us(t), false, 10)); }
+        var w = WakeAnalyzer.Analyze(r, F, 10);
+        Assert.True(w.NominalHz == 1000, "rate " + w.NominalHz);
+        Assert.Near(w.SettleMs, settledAt / 1000, 0.01, "settle");
+        Assert.True(w.BatchedFirst100Ms == 4 && w.Notes.Any(n => n.Key == "wake.settle.slow") && w.Notes.Any(n => n.Key == "wake.limit"), "batched + slow + limit note");
+
+        var awake = WakeAnalyzer.Analyze(Enumerable.Range(0, 600).Select(i => new TimedReport(Us(i * 1000.0), false, 10)).ToList(), F, 10);
+        Assert.True(awake.SettleMs == 0 && awake.Notes.Any(n => n.Key == "wake.settle.fast"), "a wired mouse settles at once");
+        Assert.True(WakeAnalyzer.Analyze(r.Take(10).ToList(), F, 10).Notes.Any(n => n.Key == "wake.few"), "too few reports");
+    }
+
+    // Note keys built from a prefix must exist in every language.
+    public static void Localization_PrefixedNoteKeysExist()
+    {
+        var keys = L.All.Select(kv => kv.Key).ToHashSet();
+        foreach (var prefix in new[] { "click", "key", "padbtn" })
+            foreach (var k in new[] { ".none", ".clean", ".chatter", ".short" })
+                Assert.True(keys.Contains(prefix + k), "missing " + prefix + k);
+    }
+
     public static void History_SaveListCompareDelete()
     {
         string dir = Path.Combine(Path.GetTempPath(), "inputprobe-test-" + Guid.NewGuid().ToString("N"));

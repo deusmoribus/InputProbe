@@ -155,6 +155,8 @@ public static class MarkdownReport
         "controller-delivery" => "Controller Delivery",
         "controller-idle" => "Stick Drift",
         "controller-range" => "Range & Triggers",
+        "controller-buttons" => "Controller Buttons",
+        "mouse-wakeup" => "Wake-up",
         _ => test,
     };
 
@@ -170,6 +172,7 @@ public static class MarkdownReport
         SwitchResult s => s.Notes,
         IdleResult i => i.Notes,
         RangeResult g => g.Notes,
+        WakeResult w => w.Notes,
         _ => new(),
     };
 }

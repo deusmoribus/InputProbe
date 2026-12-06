@@ -24,6 +24,8 @@ public sealed class SwitchResult
     public int MaxSimultaneous { get; init; }
     public double ChatterThresholdMs { get; init; }
     public List<Note> Notes { get; init; } = new();
+    /// <summary>The scroll wheel of the same run (Clicks test), or null when it was not turned.</summary>
+    public WheelResult? Wheel { get; set; }
 }
 
 /// <summary>

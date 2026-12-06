@@ -31,6 +31,7 @@ public sealed class ClicksPage : PageBase
     private IntPtr _clickDevice;
     private long _lastLive;
     private IntPtr _lastLeftDownDevice;
+    private readonly List<WheelEvent> _wheel = new();
     private long _lastLeftDownTicks;
 
     public ClicksPage(AppServices s) : base(s)
@@ -93,6 +94,7 @@ public sealed class ClicksPage : PageBase
     {
         if (_state != RecState.Idle) { Finish(manual: true, byMouse); return; }
         _rec.Clear();
+        _wheel.Clear();
         _result = null;
         _clickDevice = IntPtr.Zero;
         _lastLeftDownDevice = IntPtr.Zero;
@@ -118,6 +120,7 @@ public sealed class ClicksPage : PageBase
             else if (e.Device != _clickDevice) continue;
             foreach (var (button, down) in RawMouseButtons.Transitions(e.ButtonFlags))
                 _rec.Add(new SwitchEvent(e.Ticks, button, down));
+            if ((e.ButtonFlags & RawMouseButtons.Wheel) != 0) _wheel.Add(new WheelEvent(e.Ticks, e.WheelDelta));
         }
     }
 
@@ -130,7 +133,7 @@ public sealed class ClicksPage : PageBase
         if (Now - _lastLive > S.Freq / 4)
         {
             _lastLive = Now;
-            _result = SwitchAnalyzer.Analyze(_rec, S.Freq, (double)_threshold.Value);
+            _result = Analyze();
             Render();
         }
     }
@@ -160,13 +163,25 @@ public sealed class ClicksPage : PageBase
     {
         if (manual && byMouse) RemoveStopClick();
         _state = RecState.Idle;
-        _result = SwitchAnalyzer.Analyze(_rec, S.Freq, (double)_threshold.Value);
+        _result = Analyze();
         AddCaptureNotes(_result.Notes);
         _status.Text = L.T("ui.done");
         _status.ForeColor = UiKit.Muted;
         UpdateButtons();
         Render();
         if (_save.Enabled) SaveToHistory(Current(), _status);
+    }
+
+    /// <summary>Buttons and, if it was turned, the wheel: one result with the wheel's findings after the buttons'.</summary>
+    private SwitchResult Analyze()
+    {
+        var r = SwitchAnalyzer.Analyze(_rec, S.Freq, (double)_threshold.Value);
+        if (_wheel.Count == 0) return r;
+        r.Wheel = WheelAnalyzer.Analyze(_wheel, S.Freq);
+        // Only the wheel was used: "no presses" is not a finding then.
+        if (r.TotalPresses == 0) r.Notes.RemoveAll(n => n.Key == "click.none");
+        r.Notes.AddRange(r.Wheel.Notes);
+        return r;
     }
 
     private void Render()
@@ -187,6 +202,16 @@ public sealed class ClicksPage : PageBase
             if (s.Chatter > 0) item.ForeColor = UiKit.Bad;
             _table.Items.Add(item);
         }
+        if (_result.Wheel is { Events: > 0 } w)
+        {
+            // The wheel in the same table: notches in the presses column, reversals in the chatter column.
+            var item = new ListViewItem(new[]
+            {
+                L.T("ck.wheel"), UiKit.N(w.Notches, "0"), "—", UiKit.N(w.MinIntervalMs), w.Reversals.ToString(), "—",
+            });
+            if (w.Reversals > 0) item.ForeColor = UiKit.Bad;
+            _table.Items.Add(item);
+        }
         _table.EndUpdate();
         _notes.Show(_result.Notes);
     }
@@ -204,6 +229,7 @@ public sealed class ClicksPage : PageBase
 /// <summary>Keyboard: chatter, rollover and a report-rate estimate. Records only while this window is in front.</summary>
 public sealed class KeyboardPage : PageBase
 {
+    private readonly KeyMatrixView _keys = new();
     private readonly ComboBox _duration = UiKit.Combo(120);
     private readonly Label _lDuration = UiKit.Text(), _lThreshold = UiKit.Text();
     private readonly NumericUpDown _threshold = new() { Minimum = 5, Maximum = 120, Value = 30, Width = 60 };
@@ -235,7 +261,7 @@ public sealed class KeyboardPage : PageBase
 
         Stack(
             Card(UiKit.Row(_lDuration, _duration, _lThreshold, _threshold), UiKit.Row(_start, _save, _report), _howto),
-            Card(UiKit.Row(_status), _typeHere, UiKit.Row(_held)),
+            Card(UiKit.Row(_status), _typeHere, UiKit.Row(_held), _keys),
             Card(_tiles, _table, _notes));
         ApplyLanguage();
     }
@@ -307,6 +333,7 @@ public sealed class KeyboardPage : PageBase
             _rec.Add((new SwitchEvent(e.Ticks, id, down), e.Batched));
             if (down) _down.Add(id); else _down.Remove(id);
         }
+        _keys.SetState(_down, _result?.Switches);
     }
 
     public override void OnTick()
@@ -361,6 +388,7 @@ public sealed class KeyboardPage : PageBase
     {
         _table.BeginUpdate();
         _table.Items.Clear();
+        _keys.SetState(_down, _result?.Switches);
         if (_result == null) { _summary.Text = ""; _notes.Clear(); _tiles.Show(Array.Empty<Metric>()); _table.EndUpdate(); return; }
         _tiles.Show(Summary.For(_result), m => m.Name is "Chatter" or "Short presses" && m.Value > 0 ? UiKit.Bad : null);
         var sw = _result.Switches;
