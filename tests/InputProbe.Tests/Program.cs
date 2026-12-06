@@ -595,6 +595,17 @@ public static class Tests
         Assert.True(r.Classes.Count(c => c == IntervalClass.Delayed) == 9, "delayed class");
     }
 
+    // From a real run: 1587, 942, 465 µs is three slots and three reports — the catch-up took two reports, the first
+    // of them not clearly early. A real loss (2016 µs, then normal intervals) still counts.
+    public static void Delivery_SlowCatchUp_IsNotMissed()
+    {
+        var t = new List<double> { 0 };
+        for (int i = 1; i < 3000; i++)
+            t.Add(t[^1] + (i == 1000 ? 1587 : i == 1001 ? 942 : i == 1002 ? 465 : i == 2000 ? 2016 : 1000));
+        var r = DeliveryAnalyzer.Analyze(t.Select(us => new TimedReport(Us(us), false, 10)).ToList(), F);
+        Assert.True(r.Delayed == 1 && r.MissedSlots == 1 && r.Gaps == 1, $"delayed {r.Delayed}, missed {r.MissedSlots}, gaps {r.Gaps}");
+    }
+
     // From a real XInput run at 125 Hz: 3975 µs, 12018 µs, 3999 µs is a phase jump of the poll, not a lost report.
     public static void Delivery_ControllerPhaseJump_IsNotMissed()
     {

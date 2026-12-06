@@ -230,6 +230,7 @@ public sealed class ClicksPage : PageBase
 public sealed class KeyboardPage : PageBase
 {
     private readonly KeyMatrixView _keys = new();
+    private readonly HashSet<IntPtr> _kbDevices = new();
     private readonly ComboBox _duration = UiKit.Combo(120);
     private readonly Label _lDuration = UiKit.Text(), _lThreshold = UiKit.Text();
     private readonly NumericUpDown _threshold = new() { Minimum = 5, Maximum = 120, Value = 30, Width = 60 };
@@ -296,6 +297,7 @@ public sealed class KeyboardPage : PageBase
         if (_state != RecState.Idle) { Finish(); return; }
         _rec.Clear();
         _down.Clear();
+        _kbDevices.Clear();
         _result = null;
         MarkCaptureStart();
         _recSeconds = Selected<int>(_duration);
@@ -330,6 +332,7 @@ public sealed class KeyboardPage : PageBase
             if (e.Kind != InputKind.Keyboard || e.VKey == 0 || e.VKey == 0xFF || e.Ticks < _recStart) continue;
             int id = KeyId(e);
             bool down = !e.IsKeyUp;
+            if (e.Device != IntPtr.Zero) _kbDevices.Add(e.Device);
             _rec.Add((new SwitchEvent(e.Ticks, id, down), e.Batched));
             if (down) _down.Add(id); else _down.Remove(id);
         }
@@ -408,7 +411,9 @@ public sealed class KeyboardPage : PageBase
         _notes.Show(_result.Notes);
     }
 
-    private (ExportHeader, object)? Current() => _result == null ? null : (S.Header("keyboard", null, "keyboard"), _result);
+    // The keyboard the run came from, when it was one keyboard (a second one typing makes it "keyboard").
+    private (ExportHeader, object)? Current() =>
+        _result == null ? null : (S.Header("keyboard", _kbDevices.Count == 1 ? S.Find(_kbDevices.First()) : null, "keyboard"), _result);
 
     private void Save()
     {

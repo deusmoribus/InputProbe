@@ -123,10 +123,21 @@ public static class DeliveryAnalyzer
             // A report that reached the host late is followed by one or more that come sooner (or batched, 0 µs)
             // until the timeline is back on its slots. Counting those catch-up reports tells a late delivery
             // (as many reports as slots: nothing lost) from a lost report.
+            // Two ways to see the catch-up; a lost report is never made up for, so the smaller count is the right one.
+            // (a) The clearly early or batched reports right after the long interval (2977 µs, then two batched).
             double span = dt[i];
             int got = 1;
             for (int k = i + 1; k < n && (cls[k] == IntervalClass.Batched || dt[k] < 0.8 * T); k++) { span += dt[k]; got++; }
             long lost = Math.Max(0, (long)Math.Round(span / T) - got);
+            // (b) Following the next few reports until the timeline is back on its slots (whole periods within ±¼):
+            // 1587 + 942 + 465 µs is three slots and three reports.
+            span = dt[i]; got = 1;
+            for (int k = i; k < n && k <= i + 4 && lost > 0; k++)
+            {
+                if (k > i) { span += dt[k]; got++; }
+                double slots = span / T;
+                if (Math.Abs(slots - Math.Round(slots)) <= 0.25) { lost = Math.Min(lost, Math.Max(0, (long)Math.Round(slots) - got)); break; }
+            }
             if (lost > 0) { cls[i] = IntervalClass.Late; gaps++; missed += lost; }
             else { cls[i] = IntervalClass.Delayed; delayed++; }
             if (dt[i] > Math.Max(8 * T, 4000)) stalls++;

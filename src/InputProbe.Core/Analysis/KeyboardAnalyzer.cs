@@ -46,6 +46,9 @@ public static class KeyboardAnalyzer
         }
         else notes.Add(Note.Of(NoteLevel.Info, "key.rate.few"));
 
+        // Magnetic (Hall effect) keyboards with Rapid Trigger release and press again on a tiny finger movement,
+        // which looks exactly like chatter or a too-short press. Say so before anyone replaces a switch.
+        if (sw.Switches.Any(s => s.Chatter > 0 || s.ShortPresses > 0)) notes.Add(Note.Of(NoteLevel.Info, "key.rapidtrigger"));
         notes.Add(sw.MaxSimultaneous >= 6 ? Note.Of(NoteLevel.Good, "key.rollover", sw.MaxSimultaneous)
             : Note.Of(NoteLevel.Info, "key.rollover.low", sw.MaxSimultaneous));
 

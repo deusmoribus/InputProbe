@@ -277,6 +277,7 @@ public sealed class GamepadPage : PageBase
             _ => GamepadAnalyzer.Range(_states.ToList()),
         };
         if (_result is DeliveryResult d && xinput) d.Notes.Insert(0, Note.Of(NoteLevel.Info, "gp.xinput.note"));
+        if (_result is SwitchResult b && xinput && b.Switches.Any(s => s.Chatter > 0)) b.Notes.Add(Note.Of(NoteLevel.Info, "gp.btn.xinput"));
         if (!xinput) AddCaptureNotes(_result switch { DeliveryResult x => x.Notes, IdleResult x => x.Notes, RangeResult x => x.Notes, _ => null });
         _status.Text = _result == null ? L.T("ui.nothing") : L.T("ui.done");
         _status.ForeColor = UiKit.Muted;

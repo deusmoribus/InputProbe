@@ -195,6 +195,7 @@ public static partial class L
         ["kb.col.repeat"] = ("Auto-repeat", "Auto-repeat"),
         ["key.none"] = ("Нажатий не было.", "No key presses."),
         ["key.clean"] = ("{0} нажатий, Chatter нет.", "{0} presses, no chatter."),
+        ["key.rapidtrigger"] = ("Если клавиатура магнитная (Hall effect) с Rapid Trigger, такие быстрые повторы и короткие нажатия даёт чувствительная настройка RT, а не износ. Проверьте ещё раз с выключенным Rapid Trigger или с большей дистанцией срабатывания.", "If the keyboard is magnetic (Hall effect) with Rapid Trigger, such fast re-presses and short presses come from a sensitive RT setting, not wear. Test again with Rapid Trigger off or a larger actuation distance."),
         ["key.chatter"] = ("Chatter: {0} раз(а) быстрее {1} мс между отпусканием и нажатием.", "Chatter: {0} time(s) faster than {1} ms between release and press."),
         ["key.short"] = ("Short presses: {0} нажатий короче {1} мс — похоже на ложное срабатывание.", "Short presses: {0} presses shorter than {1} ms — looks like a false trigger."),
         ["key.rate"] = ("Polling rate (estimate): ~{0} Гц (по {1} интервалам).", "Polling rate (estimate): ~{0} Hz (from {1} intervals)."),
@@ -227,6 +228,7 @@ public static partial class L
         ["wheel.hires"] = ("Колесо высокого разрешения (шаги меньше одного щелчка) — так бывает у колёс со свободным вращением и у некоторых драйверов.", "High-resolution wheel (steps smaller than a notch) — free-spinning wheels and some drivers do this."),
         // ---------- controller buttons ----------
         ["gp.test.buttons"] = ("Buttons", "Buttons"),
+        ["gp.btn.xinput"] = ("XInput видит кнопки только в отчётах геймпада (обычно раз в 4–8 мс), поэтому каждый такой Chatter — кнопка, отпущенная на один-два отчёта. Это бывает и от износа, и от перекатывания пальца по крестовине. Проверьте подозрительную кнопку отдельно: 30 обычных нажатий только ею.", "XInput sees buttons only in the pad's reports (usually every 4–8 ms), so each such chatter is a button released for one or two reports. Wear does that, and so does rolling a thumb over the D-pad. Check the suspect button on its own: 30 normal presses of it alone."),
         ["gp.btn.chatter"] = ("chatter {0}", "chatter {0}"),
         ["padbtn.none"] = ("Кнопки не нажимали.", "No buttons were pressed."),
         ["padbtn.clean"] = ("{0} нажатий, Chatter нет.", "{0} presses, no chatter."),
