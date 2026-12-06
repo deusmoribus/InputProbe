@@ -16,6 +16,7 @@ public sealed class MotionStartDetector
     /// <param name="maxPauseS">Longest pause between motion reports that still counts as continuous.</param>
     public MotionStartDetector(long freq, double settleS = 0.2, double maxPauseS = 0.02)
     {
+        Guard.Frequency(freq);
         _settle = (long)(settleS * freq);
         _maxPause = (long)(maxPauseS * freq);
     }

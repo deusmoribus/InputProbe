@@ -168,6 +168,8 @@ public static partial class L
         ["gp.test.idle"] = "Stick Drift",
         ["gp.test.range"] = "Range & Triggers",
         ["gp.needxinput"] = "此测试通过 XInput 读取摇杆位置 — 请选择一个 XInput 插槽。",
+        ["capture.dropped"] = "本次测量中 InputProbe 丢失了 {0} 个报告：窗口来不及取走它们。结果不可靠，请关闭占用资源的程序后重新测量。",
+        ["capture.late"] = "有 {0} 次无法立即读取 Raw Input 队列，部分报告延迟到达且时间不准确。本次测量的时间数据不可靠。",
         ["gp.xinput.note"] = "XInput：状态改变时才计为一次报告，时间精度受驱动轮询限制。要精确测量实体手柄的时间，请使用 HID 来源。",
         ["gp.idle"] = "左：Offset {0:0.0}%，Noise {1:0.00}% · 右：Offset {2:0.0}%，Noise {3:0.00}%",
         ["gp.range"] = "左：Outer range {0:0}%，Out-of-round {1:0.0}% · 右：Outer range {2:0}%，Out-of-round {3:0.0}% · Triggers：{4}/{5}（满值 255）",

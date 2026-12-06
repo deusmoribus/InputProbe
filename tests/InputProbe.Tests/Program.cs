@@ -57,6 +57,11 @@ return failed == 0 ? 0 : 1;
 static class Assert
 {
     public static void True(bool c, string msg) { if (!c) throw new Exception(msg); }
+    public static void Throws<T>(Action a, string what) where T : Exception
+    {
+        try { a(); } catch (T) { return; }
+        throw new Exception(what + ": expected " + typeof(T).Name);
+    }
     public static void Near(double actual, double expected, double tol, string what)
     {
         if (double.IsNaN(actual) || Math.Abs(actual - expected) > tol) throw new Exception($"{what}: expected {expected}±{tol}, got {actual}");
@@ -420,6 +425,134 @@ public static class Tests
         BinaryPrimitives.WriteUInt32LittleEndian(b.AsSpan(off), type);
         BinaryPrimitives.WriteUInt32LittleEndian(b.AsSpan(off + 4), size);
         BinaryPrimitives.WriteInt64LittleEndian(b.AsSpan(off + 8), device);
+    }
+
+    static byte[] MouseBlock(long device)
+    {
+        var b = new byte[48];
+        WriteHeader(b, 0, 0, 48, device);
+        return b;
+    }
+
+    /// <summary>A HID block with <paramref name="reports"/>, each <paramref name="size"/> bytes, claiming <paramref name="count"/>.</summary>
+    static byte[] HidBlock(long device, int size, int count, params byte[][] reports)
+    {
+        int len = 24 + 8 + reports.Sum(r => r.Length);
+        var b = new byte[len];
+        WriteHeader(b, 0, 2, (uint)len, device);
+        BinaryPrimitives.WriteInt32LittleEndian(b.AsSpan(24), size);
+        BinaryPrimitives.WriteInt32LittleEndian(b.AsSpan(28), count);
+        int off = 32;
+        foreach (var r in reports) { r.CopyTo(b, off); off += r.Length; }
+        return b;
+    }
+
+    // Audit P1.2: the WM_INPUT report is mouse A; the first report drained from the queue is mouse B.
+    // B did not arrive at the wake-up's timestamp, so it must be batched even though it is B's first report.
+    public static void Parser_BufferedReportOfOtherDevice_IsBatched()
+    {
+        var p = new RawInputParser(8);
+        var output = new List<InputEvent>();
+        p.BeginWake();
+        p.ParseOne(MouseBlock(0xA), 100, null, output);
+        var queued = MouseBlock(0xB).Concat(MouseBlock(0xA)).ToArray();
+        p.ParseBlocks(queued, 2, 100, null, output, buffered: true);
+        Assert.True(output.Count == 3, "count " + output.Count);
+        Assert.True(!output[0].Batched, "the message's own report is not batched");
+        Assert.True(output[1].Device == 0xB && output[1].Batched, "first queued report of another device is batched");
+        Assert.True(output[2].Batched, "queued report of the same device is batched");
+        // A new wake-up starts clean again.
+        p.BeginWake();
+        output.Clear();
+        p.ParseOne(MouseBlock(0xB), 200, null, output);
+        Assert.True(!output[0].Batched, "next wake-up");
+    }
+
+    // Audit P1.4: RAWHID.dwCount > 1 → one event per report, each with its own bytes; later ones are batched.
+    public static void Parser_HidPacketWithSeveralReports_GivesEach()
+    {
+        var p = new RawInputParser(8);
+        var output = new List<InputEvent>();
+        p.BeginWake();
+        p.ParseOne(HidBlock(0xC, 4, 1, new byte[] { 1, 10, 20, 0 }), 5, null, output);
+        Assert.True(output.Count == 1 && output[0].HidData!.SequenceEqual(new byte[] { 1, 10, 20, 0 }) && !output[0].Batched, "dwCount 1");
+
+        p.BeginWake();
+        output.Clear();
+        p.ParseOne(HidBlock(0xC, 4, 3, new byte[] { 1, 10, 0, 0 }, new byte[] { 1, 50, 0, 0 }, new byte[] { 1, 90, 0, 0 }), 6, null, output);
+        Assert.True(output.Count == 3, "dwCount 3 → 3 events, got " + output.Count);
+        Assert.True(output.Select(e => e.HidData![1]).SequenceEqual(new byte[] { 10, 50, 90 }), "each report keeps its own axis value");
+        Assert.True(output.Select(e => e.HidReportIndex).SequenceEqual(new[] { 0, 1, 2 }), "indexes");
+        Assert.True(output.All(e => e.HidReportCount == 3 && e.Ticks == 6), "count and shared timestamp");
+        Assert.True(!output[0].Batched && output[1].Batched && output[2].Batched, "only the first is timed");
+    }
+
+    // A header claiming more reports than the block holds gives only the whole ones.
+    public static void Parser_HidCountLargerThanData_TakesWholeReports()
+    {
+        var p = new RawInputParser(8);
+        var output = new List<InputEvent>();
+        p.BeginWake();
+        p.ParseOne(HidBlock(0xC, 4, 5, new byte[] { 1, 2, 3, 4 }, new byte[] { 5, 6 }), 1, null, output);
+        Assert.True(output.Count == 1 && output[0].HidData!.Length == 4, "one whole report, got " + output.Count);
+        output.Clear();
+        p.BeginWake();
+        p.ParseOne(HidBlock(0xC, 0, 1), 1, null, output);
+        Assert.True(output.Count == 1 && output[0].HidData == null, "empty report still counts for timing");
+    }
+
+    // Audit P1.1: Dispose ends the capture thread (PostQuitMessage on its own thread), repeatedly.
+    public static void Capture_StartStop_ThreadEnds()
+    {
+        for (int i = 0; i < 5; i++)
+        {
+            var cap = new RawInputCapture();
+            Assert.True(cap.StartupError == null, "startup: " + cap.StartupError);
+            Assert.True(cap.IsRunning, "running after start");
+            cap.Dispose();
+            Assert.True(!cap.IsRunning, $"thread still running after Dispose (round {i + 1})");
+            cap.Dispose(); // a second Dispose is harmless
+        }
+    }
+
+    // ---------- input checks (audit P2.2) ----------
+    public static void Analyzers_RejectBadParameters()
+    {
+        var ok = Steady(1000, 3);
+        Assert.Throws<ArgumentOutOfRangeException>(() => DeliveryAnalyzer.Analyze(ok, 0), "delivery freq 0");
+        Assert.Throws<ArgumentOutOfRangeException>(() => DeliveryAnalyzer.Analyze(ok, F, -1), "delivery userHz -1");
+        var motion = new List<MotionReport> { new(0, 1, 0), new(Us(1000), 1, 0) };
+        Assert.Throws<ArgumentOutOfRangeException>(() => SensorAnalyzer.MeasureDpi(motion, -5, 10), "dpi freq");
+        Assert.Throws<ArgumentOutOfRangeException>(() => SensorAnalyzer.MeasureAcceleration(motion, F, double.NaN), "accel cpi NaN");
+        Assert.Throws<ArgumentOutOfRangeException>(() => SensorAnalyzer.MeasureTracking(motion, F, -800), "tracking cpi");
+        var clicks = new List<SwitchEvent> { new(0, 0, true), new(Us(50_000), 0, false) };
+        Assert.Throws<ArgumentOutOfRangeException>(() => SwitchAnalyzer.Analyze(clicks, 0), "switch freq");
+        Assert.Throws<ArgumentOutOfRangeException>(() => SwitchAnalyzer.Analyze(clicks, F, -1), "switch threshold");
+        Assert.Throws<ArgumentOutOfRangeException>(() => new MotionStartDetector(0), "motion start freq");
+        // A distance of zero or NaN is a "no result", not an exception or a NaN.
+        var dpi = SensorAnalyzer.MeasureDpi(motion, F, double.NaN);
+        Assert.True(dpi.MeasuredCpi == 0 && dpi.Notes.Count > 0, "dpi NaN distance");
+    }
+
+    public static void Delivery_OutOfOrderInput_SameAsSorted()
+    {
+        var sorted = Steady(1000, 4, jitterUs: 30);
+        var shuffled = sorted.OrderBy(_ => Random.Shared.Next()).ToList();
+        var a = DeliveryAnalyzer.Analyze(sorted, F);
+        var b = DeliveryAnalyzer.Analyze(shuffled, F);
+        Assert.True(a.Score == b.Score && a.NominalHz == b.NominalHz && a.MedianUs == b.MedianUs, "same result");
+    }
+
+    public static void Delivery_AllBatchedOrSameTime_InvalidWithoutNaN()
+    {
+        var batched = Enumerable.Range(0, 500).Select(i => new TimedReport(Us(i * 1000), i > 0, 5)).ToList();
+        var same = Enumerable.Range(0, 500).Select(_ => new TimedReport(Us(1000), false, 5)).ToList();
+        foreach (var (name, list) in new[] { ("all batched", batched), ("one timestamp", same) })
+        {
+            var r = DeliveryAnalyzer.Analyze(list, F);
+            Assert.True(r.Status == DeliveryStatus.Invalid, name + ": status " + r.Status);
+            Assert.True(double.IsFinite(r.Score) && double.IsFinite(r.AverageHz) && double.IsFinite(r.DurationS), name + ": finite numbers");
+        }
     }
 
     public static void DeviceIds_ParsedFromPaths()

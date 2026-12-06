@@ -95,6 +95,7 @@ public sealed class DeliveryPage : PageBase
     {
         if (_state != RecState.Idle) { Finish(); return; }
         _rec.Clear();
+        MarkCaptureStart();
         _starters.Clear();
         _preview = false;
         _recDevice = Selected<IntPtr>(_device);
@@ -152,6 +153,7 @@ public sealed class DeliveryPage : PageBase
         if (was == RecState.Waiting || _rec.Count == 0) { _status.Text = L.T("ui.nothing"); UpdateButtons(); return; }
         var reports = _rec.Select(e => new TimedReport(e.Ticks, e.Batched, Math.Abs(e.Dx) + Math.Abs(e.Dy))).ToList();
         _result = DeliveryAnalyzer.Analyze(reports, S.Freq, Selected<int>(_target), motionAware: true);
+        AddCaptureNotes(_result.Notes);
         _resultDevice = S.Find(_recDevice);
         _status.Text = L.T("ui.done") + "  " + S.NameOf(_recDevice);
         _status.ForeColor = UiKit.Muted;

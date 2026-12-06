@@ -104,6 +104,9 @@ internal static unsafe partial class Win32
     public static extern bool DestroyWindow(IntPtr hwnd);
 
     [DllImport("user32.dll")]
+    public static extern void PostQuitMessage(int exitCode);
+
+    [DllImport("user32.dll")]
     public static extern IntPtr DefWindowProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
 
     [DllImport("user32.dll")]

@@ -37,6 +37,9 @@ public static class SwitchAnalyzer
 
     public static SwitchResult Analyze(IReadOnlyList<SwitchEvent> events, long freq, double chatterMs = DefaultChatterMs, string notePrefix = "click")
     {
+        Guard.Frequency(freq);
+        Guard.NonNegative(chatterMs, nameof(chatterMs));
+        events = Guard.InTimeOrder(events, e => e.Ticks);
         double ms(long ticks) => ticks * 1000.0 / freq;
         var byId = new Dictionary<int, List<SwitchEvent>>();
         foreach (var e in events) { if (!byId.TryGetValue(e.Id, out var l)) byId[e.Id] = l = new(); l.Add(e); }

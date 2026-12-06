@@ -108,6 +108,7 @@ public sealed class SensorPage : PageBase
         if (_state != RecState.Idle) { _stopByMouse = !keyboard; Finish(); return; }
         _startByMouse = !keyboard;
         _rec.Clear();
+        MarkCaptureStart();
         _recDevice = Selected<IntPtr>(_device);
         _state = RecState.Waiting;
         _status.Text = L.T("ui.waiting.move");
@@ -168,6 +169,7 @@ public sealed class SensorPage : PageBase
                 _result = SensorAnalyzer.MeasureTracking(snapshot, S.Freq, cpi);
                 break;
         }
+        AddCaptureNotes(_result switch { DpiResult x => x.Notes, AccelResult x => x.Notes, TrackingResult x => x.Notes, _ => null });
         _status.Text = L.T("ui.done") + "  " + S.NameOf(_recDevice);
         _paths.SetStrokes(StrokesOf(_result).Select(s => new MotionReportsSlice(snapshot, s.Start, s.End)).ToList());
         UpdateButtons();

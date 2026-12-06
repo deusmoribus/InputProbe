@@ -57,6 +57,8 @@ public static class SensorAnalyzer
     /// <summary>Splits motion into strokes separated by pauses longer than <see cref="PauseS"/>.</summary>
     public static List<Stroke> Segment(IReadOnlyList<MotionReport> r, long freq, double minCounts = 50)
     {
+        Guard.Frequency(freq);
+        r = Guard.InTimeOrder(r, m => m.Ticks);
         var strokes = new List<Stroke>();
         int start = -1;
         for (int i = 0; i <= r.Count; i++)
@@ -206,7 +208,8 @@ public static class SensorAnalyzer
         var all = Segment(r, freq);
         var notes = new List<Note>();
         var strokes = Filter(all, maxDeviation: 0.15, notes);
-        if (strokes.Count == 0 || distanceCm <= 0)
+        ArgumentOutOfRangeException.ThrowIfNegative(claimedDpi);
+        if (strokes.Count == 0 || !(distanceCm > 0) || !double.IsFinite(distanceCm))
         {
             notes.Insert(0, Note.Of(NoteLevel.Warning, "dpi.none"));
             return new DpiResult { Strokes = all, Notes = notes };
@@ -256,6 +259,7 @@ public static class SensorAnalyzer
     /// </summary>
     public static AccelResult MeasureAcceleration(IReadOnlyList<MotionReport> r, long freq, double cpi)
     {
+        Guard.NonNegative(cpi, nameof(cpi)); // 0 = unknown
         var all = Segment(r, freq);
         var notes = new List<Note>();
         // Wider tolerance than the DPI test: a real acceleration changes the count, and must not be filtered away.
@@ -312,6 +316,7 @@ public static class SensorAnalyzer
     /// <summary>Straight swipes, then fast swipes: straightness, peak speed and tracking losses.</summary>
     public static TrackingResult MeasureTracking(IReadOnlyList<MotionReport> r, long freq, double cpi)
     {
+        Guard.NonNegative(cpi, nameof(cpi)); // 0 = unknown
         var strokes = Segment(r, freq);
         var notes = new List<Note>();
         if (strokes.Count == 0)

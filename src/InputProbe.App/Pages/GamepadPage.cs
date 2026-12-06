@@ -137,6 +137,7 @@ public sealed class GamepadPage : PageBase
         _test = test;
         _recSource = src;
         _reports.Clear(); _states.Clear(); _samples.Clear(); _starter = new MotionStartDetector(S.Freq);
+        MarkCaptureStart();
         _recSeconds = test == Test.Range ? 15 : 10;
         _pad.SetRange(null, null);
         if (src.Slot >= 0)
@@ -246,6 +247,7 @@ public sealed class GamepadPage : PageBase
             _ => GamepadAnalyzer.Range(_states.ToList()),
         };
         if (_result is DeliveryResult d && xinput) d.Notes.Insert(0, Note.Of(NoteLevel.Info, "gp.xinput.note"));
+        if (!xinput) AddCaptureNotes(_result switch { DeliveryResult x => x.Notes, IdleResult x => x.Notes, RangeResult x => x.Notes, _ => null });
         _status.Text = _result == null ? L.T("ui.nothing") : L.T("ui.done");
         _status.ForeColor = UiKit.Muted;
         UpdateButtons();

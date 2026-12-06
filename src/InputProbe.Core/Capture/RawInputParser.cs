@@ -27,21 +27,25 @@ public sealed class RawInputParser
     public void BeginWake() => _seenThisWake.Clear();
 
     /// <summary>Parses <paramref name="count"/> consecutive blocks (pointer-size aligned) and appends the events.</summary>
+    /// <param name="buffered">The blocks came from GetRawInputBuffer: they were already queued, so none of them
+    /// arrived at <paramref name="ticks"/> and all are marked batched, whichever device sent them.</param>
     /// <returns>Number of bytes consumed.</returns>
-    public int ParseBlocks(ReadOnlySpan<byte> buffer, int count, long ticks, Func<InputKind, bool>? accept, List<InputEvent> output)
+    public int ParseBlocks(ReadOnlySpan<byte> buffer, int count, long ticks, Func<InputKind, bool>? accept, List<InputEvent> output, bool buffered = false)
     {
         int offset = 0;
         for (int i = 0; i < count && offset + _header <= buffer.Length; i++)
         {
             uint size = BinaryPrimitives.ReadUInt32LittleEndian(buffer.Slice(offset + 4));
             if (size < _header || offset + size > buffer.Length) break;
-            ParseOne(buffer.Slice(offset, (int)size), ticks, accept, output);
+            ParseOne(buffer.Slice(offset, (int)size), ticks, accept, output, buffered);
             offset += Align((int)size);
         }
         return offset;
     }
 
-    public void ParseOne(ReadOnlySpan<byte> block, long ticks, Func<InputKind, bool>? accept, List<InputEvent> output)
+    /// <summary>Parses one RAWINPUT block. A HID block with several reports (RAWHID.dwCount &gt; 1) gives one event
+    /// per report; they share the timestamp, so every report after the first is batched.</summary>
+    public void ParseOne(ReadOnlySpan<byte> block, long ticks, Func<InputKind, bool>? accept, List<InputEvent> output, bool buffered = false)
     {
         if (block.Length < _header) return;
         uint type = BinaryPrimitives.ReadUInt32LittleEndian(block);
@@ -70,17 +74,48 @@ public sealed class RawInputParser
                 break;
             case TypeHid when data.Length >= 8:
                 e.Kind = InputKind.Hid;
-                e.HidReportSize = BinaryPrimitives.ReadInt32LittleEndian(data);
-                e.HidReportCount = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(4));
-                int len = Math.Min(e.HidReportSize, data.Length - 8);
-                if (len > 0) e.HidData = data.Slice(8, len).ToArray();
-                break;
+                if (accept != null && !accept(e.Kind)) return;
+                ParseHid(e, data, buffered, output);
+                return;
             default:
                 return;
         }
 
         if (accept != null && !accept(e.Kind)) return;
-        e.Batched = !_seenThisWake.Add(device);
+        Add(e, buffered, output);
+    }
+
+    private void ParseHid(InputEvent e, ReadOnlySpan<byte> data, bool buffered, List<InputEvent> output)
+    {
+        int size = BinaryPrimitives.ReadInt32LittleEndian(data);
+        int count = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(4));
+        var reports = data.Slice(8);
+        e.HidReportSize = size;
+        e.HidReportCount = count;
+        // Only whole reports that are really in the block; a header claiming more is not trusted.
+        int whole = size > 0 ? Math.Min(Math.Max(count, 0), reports.Length / size) : 0;
+        if (whole == 0)
+        {
+            // Nothing decodable (empty or truncated report): still one report for the timing statistics.
+            int len = Math.Min(Math.Max(size, 0), reports.Length);
+            if (len > 0) e.HidData = reports.Slice(0, len).ToArray();
+            Add(e, buffered, output);
+            return;
+        }
+        for (int k = 0; k < whole; k++)
+        {
+            var one = e;
+            one.HidReportIndex = k;
+            one.HidData = reports.Slice(k * size, size).ToArray();
+            Add(one, buffered, output);
+        }
+    }
+
+    private void Add(InputEvent e, bool buffered, List<InputEvent> output)
+    {
+        // Mark the device as seen even for buffered reports, so the order of the checks cannot matter.
+        bool repeat = !_seenThisWake.Add(e.Device);
+        e.Batched = buffered || repeat;
         output.Add(e);
     }
 

@@ -53,6 +53,9 @@ public static class DeliveryAnalyzer
 
     public static DeliveryResult Analyze(IReadOnlyList<TimedReport> reports, long tickFrequency, int userHz = 0, bool motionAware = true)
     {
+        Guard.Frequency(tickFrequency);
+        ArgumentOutOfRangeException.ThrowIfNegative(userHz);
+        reports = Guard.InTimeOrder(reports, r => r.Ticks);
         int n = reports.Count;
         if (n < 3)
             return new DeliveryResult { Status = DeliveryStatus.Invalid, StatusKey = "delivery.invalid.none", Reports = n, Score = 0 };
@@ -78,6 +81,9 @@ public static class DeliveryAnalyzer
         var sorted = valid.OrderBy(v => v).ToList();
         double median = Stats.Percentile(sorted, 50);
         double p30 = Stats.Percentile(sorted, 30);
+        // All reports batched, or most of them sharing one timestamp: there is no interval to measure a rate from.
+        if (!(median > 0))
+            return new DeliveryResult { Status = DeliveryStatus.Invalid, StatusKey = "delivery.invalid.few", Reports = n, DurationS = durationS, Score = 0 };
 
         // Nominal period: what the user set, otherwise the standard rate nearest to the lower part of the distribution
         // (gaps from slow movement only ever lengthen intervals, so the lower percentiles are the device's own slot).

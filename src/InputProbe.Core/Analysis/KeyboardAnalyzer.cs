@@ -23,6 +23,7 @@ public static class KeyboardAnalyzer
     /// </remarks>
     public static KeyboardResult Analyze(IReadOnlyList<(SwitchEvent Event, bool Batched)> events, long freq, double chatterMs = SwitchAnalyzer.DefaultChatterMs)
     {
+        events = Guard.InTimeOrder(events, e => e.Event.Ticks);
         var sw = SwitchAnalyzer.Analyze(events.Select(e => e.Event).ToList(), freq, chatterMs, "key");
         var notes = new List<Note>(sw.Notes);
 

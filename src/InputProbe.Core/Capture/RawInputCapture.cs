@@ -16,7 +16,10 @@ namespace InputProbe.Core.Capture;
 public sealed unsafe class RawInputCapture : IDisposable
 {
     private const uint MsgSetKeyboard = Win32.WM_APP + 1;
+    private const uint MsgStop = Win32.WM_APP + 2;
     private const int MaxPending = 4_000_000;
+    private const int MaxBuffer = 4 * 1024 * 1024;
+    private const int MaxDrainsPerWake = 64;
 
     private readonly object _lock = new();
     private List<InputEvent> _pending = new(16384);
@@ -27,10 +30,11 @@ public sealed unsafe class RawInputCapture : IDisposable
     private readonly uint _pid = (uint)Environment.ProcessId;
     private Win32.WndProc? _wndProc;
     private IntPtr _hwnd;
-    private string _className = "InputProbeRaw_" + Guid.NewGuid().ToString("N");
+    private readonly string _className = "InputProbeRaw_" + Guid.NewGuid().ToString("N");
     private byte[] _buffer = new byte[64 * 1024];
     private volatile bool _keyboard;
-    private long _dropped;
+    private volatile bool _disposed;
+    private long _dropped, _bufferErrors, _bufferGrowths;
 
     public event Action? DevicesChanged;
 
@@ -42,7 +46,19 @@ public sealed unsafe class RawInputCapture : IDisposable
     }
 
     public string? StartupError { get; private set; }
+
+    /// <summary>Reports thrown away because the consumer stopped draining (the app froze). Never reset.</summary>
     public long DroppedEvents => Interlocked.Read(ref _dropped);
+
+    /// <summary>Times GetRawInputBuffer failed even with the largest buffer. The reports stay in Windows' queue and
+    /// arrive later, but late, so a run during which this grew has unreliable timing. Never reset.</summary>
+    public long BufferErrors => Interlocked.Read(ref _bufferErrors);
+
+    /// <summary>Times the drain buffer had to grow (diagnostics only).</summary>
+    public long BufferGrowths => Interlocked.Read(ref _bufferGrowths);
+
+    /// <summary>True while the capture thread runs; false after <see cref="Dispose"/> has finished it.</summary>
+    public bool IsRunning => _thread.IsAlive;
 
     public bool KeyboardEnabled
     {
@@ -72,41 +88,58 @@ public sealed unsafe class RawInputCapture : IDisposable
     {
         uint taskIndex = 0;
         IntPtr mmcss = IntPtr.Zero;
-        try { mmcss = Win32.AvSetMmThreadCharacteristics("Games", ref taskIndex); } catch { /* optional */ }
-
+        bool classRegistered = false;
         try
         {
-            _wndProc = WndProc;
-            var wc = new Win32.WNDCLASSEX
+            try { mmcss = Win32.AvSetMmThreadCharacteristics("Games", ref taskIndex); } catch { /* optional */ }
+            try
             {
-                Size = (uint)Marshal.SizeOf<Win32.WNDCLASSEX>(),
-                WndProc = Marshal.GetFunctionPointerForDelegate(_wndProc),
-                Instance = Win32.GetModuleHandle(null),
-                ClassName = _className,
-            };
-            if (Win32.RegisterClassEx(ref wc) == 0) throw new InvalidOperationException("RegisterClassEx failed: " + Marshal.GetLastWin32Error());
-            _hwnd = Win32.CreateWindowEx(0, _className, "InputProbe raw input", 0, 0, 0, 0, 0, Win32.HWND_MESSAGE, IntPtr.Zero, wc.Instance, IntPtr.Zero);
-            if (_hwnd == IntPtr.Zero) throw new InvalidOperationException("CreateWindowEx failed: " + Marshal.GetLastWin32Error());
-            Register(keyboard: false);
-        }
-        catch (Exception ex)
-        {
-            StartupError = ex.Message;
-            _ready.Set();
-            return;
-        }
-        _ready.Set();
+                _wndProc = WndProc;
+                var wc = new Win32.WNDCLASSEX
+                {
+                    Size = (uint)Marshal.SizeOf<Win32.WNDCLASSEX>(),
+                    WndProc = Marshal.GetFunctionPointerForDelegate(_wndProc),
+                    Instance = Win32.GetModuleHandle(null),
+                    ClassName = _className,
+                };
+                if (Win32.RegisterClassEx(ref wc) == 0) throw new InvalidOperationException("RegisterClassEx failed: " + Marshal.GetLastWin32Error());
+                classRegistered = true;
+                _hwnd = Win32.CreateWindowEx(0, _className, "InputProbe raw input", 0, 0, 0, 0, 0, Win32.HWND_MESSAGE, IntPtr.Zero, wc.Instance, IntPtr.Zero);
+                if (_hwnd == IntPtr.Zero) throw new InvalidOperationException("CreateWindowEx failed: " + Marshal.GetLastWin32Error());
+                Register(keyboard: false);
+            }
+            catch (Exception ex)
+            {
+                StartupError = ex.Message;
+                return;
+            }
+            finally
+            {
+                _ready.Set();
+            }
 
-        while (Win32.GetMessage(out var msg, IntPtr.Zero, 0, 0) > 0)
-        {
-            Win32.TranslateMessage(ref msg);
-            Win32.DispatchMessage(ref msg);
+            // Dispose may have run before the window existed; then there is nobody to post MsgStop to.
+            if (_disposed) return;
+            while (Win32.GetMessage(out var msg, IntPtr.Zero, 0, 0) > 0)
+            {
+                Win32.TranslateMessage(ref msg);
+                Win32.DispatchMessage(ref msg);
+            }
         }
-
-        Win32.DestroyWindow(_hwnd);
-        Win32.UnregisterClass(_className, Win32.GetModuleHandle(null));
-        if (mmcss != IntPtr.Zero) Win32.AvRevertMmThreadCharacteristics(mmcss);
+        finally
+        {
+            if (_hwnd != IntPtr.Zero)
+            {
+                Unregister();
+                Win32.DestroyWindow(_hwnd);
+                _hwnd = IntPtr.Zero;
+            }
+            if (classRegistered) Win32.UnregisterClass(_className, Win32.GetModuleHandle(null));
+            if (mmcss != IntPtr.Zero) Win32.AvRevertMmThreadCharacteristics(mmcss);
+        }
     }
+
+    private static readonly (ushort Page, ushort Usage)[] Usages = { (0x01, 0x02), (0x01, 0x04), (0x01, 0x05), (0x01, 0x06) };
 
     private void Register(bool keyboard)
     {
@@ -126,6 +159,17 @@ public sealed unsafe class RawInputCapture : IDisposable
             // Removing a keyboard registration that never existed fails; register the rest alone then.
             var rest = arr.Take(3).ToArray();
             Win32.RegisterRawInputDevices(rest, (uint)rest.Length, (uint)Marshal.SizeOf<Win32.RAWINPUTDEVICE>());
+        }
+    }
+
+    /// <summary>Removes every registration before the window goes away. One at a time: removing one that was never
+    /// registered (the keyboard) fails and would fail the whole call.</summary>
+    private static void Unregister()
+    {
+        foreach (var (page, usage) in Usages)
+        {
+            var one = new[] { new Win32.RAWINPUTDEVICE { UsagePage = page, Usage = usage, Flags = Win32.RIDEV_REMOVE, Target = IntPtr.Zero } };
+            Win32.RegisterRawInputDevices(one, 1, (uint)Marshal.SizeOf<Win32.RAWINPUTDEVICE>());
         }
     }
 
@@ -149,6 +193,9 @@ public sealed unsafe class RawInputCapture : IDisposable
                 return IntPtr.Zero;
             case MsgSetKeyboard:
                 Register(wParam != IntPtr.Zero);
+                return IntPtr.Zero;
+            case MsgStop:
+                Win32.PostQuitMessage(0); // ends GetMessage on this thread; cleanup runs in Run's finally
                 return IntPtr.Zero;
         }
         return Win32.DefWindowProc(hwnd, msg, wParam, lParam);
@@ -174,16 +221,23 @@ public sealed unsafe class RawInputCapture : IDisposable
             }
         }
 
-        // Everything else already queued: drained now, so it shares this timestamp (and is marked batched).
-        for (int guard = 0; guard < 64; guard++)
+        // Everything else already queued is drained now. It did not arrive at this timestamp, whichever device it
+        // came from, so all of it is marked batched and left out of the interval statistics.
+        for (int drains = 0; drains < MaxDrainsPerWake; drains++)
         {
             uint cb = (uint)_buffer.Length;
             uint count;
             fixed (byte* p = _buffer)
             {
                 count = Win32.GetRawInputBuffer(p, ref cb, header);
-                if (count == 0 || count == uint.MaxValue) break;
-                _parser.ParseBlocks(new ReadOnlySpan<byte>(p, _buffer.Length), (int)count, now, Accept, _scratch);
+                if (count != 0 && count != uint.MaxValue)
+                    _parser.ParseBlocks(new ReadOnlySpan<byte>(p, _buffer.Length), (int)count, now, Accept, _scratch, buffered: true);
+            }
+            if (count == 0) break;
+            if (count == uint.MaxValue)
+            {
+                // The next queued report does not fit: ask for its size, grow and try again.
+                if (!GrowForNextReport(header)) { Interlocked.Increment(ref _bufferErrors); break; }
             }
         }
 
@@ -195,14 +249,30 @@ public sealed unsafe class RawInputCapture : IDisposable
         }
     }
 
+    private bool GrowForNextReport(uint header)
+    {
+        uint need = 0;
+        Win32.GetRawInputBuffer(null, ref need, header);
+        // A size that already fits means the failure was not about room: growing would not help.
+        if (need == 0 || need <= _buffer.Length || need > MaxBuffer) return false;
+        // Room for the report plus a few more, as GetRawInputBuffer returns as many whole reports as fit.
+        long wanted = Math.Max((long)_buffer.Length * 2, (long)need * 8);
+        _buffer = new byte[(int)Math.Min(wanted, MaxBuffer)];
+        Interlocked.Increment(ref _bufferGrowths);
+        return true;
+    }
+
     private void EnsureBuffer(int size)
     {
         if (_buffer.Length < size) _buffer = new byte[Math.Max(size, _buffer.Length * 2)];
     }
 
+    /// <summary>Stops the capture thread and waits for it to unregister and destroy its window.</summary>
     public void Dispose()
     {
-        if (_hwnd != IntPtr.Zero) Win32.PostMessage(_hwnd, Win32.WM_QUIT, IntPtr.Zero, IntPtr.Zero);
-        _thread.Join(1000);
+        if (_disposed) return;
+        _disposed = true;
+        if (_hwnd != IntPtr.Zero) Win32.PostMessage(_hwnd, MsgStop, IntPtr.Zero, IntPtr.Zero);
+        _thread.Join(TimeSpan.FromSeconds(2));
     }
 }

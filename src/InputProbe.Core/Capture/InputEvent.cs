@@ -7,10 +7,11 @@ public enum InputKind : byte { Mouse = 0, Keyboard = 1, Hid = 2 }
 /// at the moment the capture thread received it.
 /// </summary>
 /// <remarks>
-/// <see cref="Batched"/> is true when the report was taken from Windows' raw input queue together with an
-/// earlier report of the same device in the same wake-up of the capture thread. Its timestamp is then the
-/// time of the wake-up, not of its own arrival, so the interval before it says nothing about the device and
-/// the analysis leaves it out.
+/// <see cref="Batched"/> is true when the timestamp is not the report's own arrival: the report was drained from
+/// Windows' raw input queue (GetRawInputBuffer) during a wake-up of the capture thread for another message, it
+/// followed an earlier report of the same device in that wake-up, or it was not the first HID report of a
+/// packet. Its timestamp is then the time of the wake-up, so the interval before it says nothing about the
+/// device and the analysis leaves it out.
 /// </remarks>
 public struct InputEvent
 {
@@ -33,8 +34,11 @@ public struct InputEvent
 
     // HID
     public int HidReportSize;
+    /// <summary>Reports in the Raw Input packet this one came from (RAWHID.dwCount).</summary>
     public int HidReportCount;
-    /// <summary>The bytes of the first HID report (game controllers only), for decoding sticks and buttons.</summary>
+    /// <summary>Position of this report in its packet, 0 for the first. Each report of a packet is its own event.</summary>
+    public int HidReportIndex;
+    /// <summary>The bytes of this HID report (game controllers only), for decoding sticks and buttons.</summary>
     public byte[]? HidData;
 
     public readonly bool IsKeyUp => (KeyFlags & 1) != 0;

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using InputProbe.App.Ui;
+using InputProbe.Core.Analysis;
 using InputProbe.Core.Capture;
 using InputProbe.Core.Export;
 using InputProbe.Core.Localization;
@@ -26,6 +27,25 @@ public abstract class PageBase : UserControl
     public virtual void OnShown() { }
     public virtual void OnHidden() { }
     public abstract void ApplyLanguage();
+
+    private long _droppedMark, _bufferErrorMark;
+
+    /// <summary>Remembers the capture's loss counters when a run starts.</summary>
+    protected void MarkCaptureStart()
+    {
+        _droppedMark = S.Capture.DroppedEvents;
+        _bufferErrorMark = S.Capture.BufferErrors;
+    }
+
+    /// <summary>Puts a note first if the capture lost reports, or received some late, during the run.</summary>
+    protected void AddCaptureNotes(List<Note>? notes)
+    {
+        if (notes == null) return;
+        long late = S.Capture.BufferErrors - _bufferErrorMark;
+        long dropped = S.Capture.DroppedEvents - _droppedMark;
+        if (late > 0) notes.Insert(0, Note.Of(NoteLevel.Warning, "capture.late", late));
+        if (dropped > 0) notes.Insert(0, Note.Of(NoteLevel.Problem, "capture.dropped", dropped));
+    }
 
     /// <summary>Copies a Markdown report of the current result to the clipboard.</summary>
     protected void CopyReport((ExportHeader Header, object Result)? current, Label status)

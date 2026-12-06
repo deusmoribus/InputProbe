@@ -86,6 +86,7 @@ public sealed class ClicksPage : PageBase
         _rec.Clear();
         _result = null;
         _clickDevice = IntPtr.Zero;
+        MarkCaptureStart();
         _recSeconds = Selected<int>(_duration);
         _recStart = Now;
         _state = RecState.Recording;
@@ -135,6 +136,7 @@ public sealed class ClicksPage : PageBase
             _rec.RemoveAll(e => e.Id == 0 && e.Ticks >= cut);
         }
         _result = SwitchAnalyzer.Analyze(_rec, S.Freq, (double)_threshold.Value);
+        AddCaptureNotes(_result.Notes);
         _status.Text = L.T("ui.done");
         _status.ForeColor = UiKit.Muted;
         UpdateButtons();
@@ -244,6 +246,7 @@ public sealed class KeyboardPage : PageBase
         _rec.Clear();
         _down.Clear();
         _result = null;
+        MarkCaptureStart();
         _recSeconds = Selected<int>(_duration);
         _recStart = Now;
         _state = RecState.Recording;
@@ -308,6 +311,7 @@ public sealed class KeyboardPage : PageBase
         S.Capture.KeyboardEnabled = false;
         _held.Text = "";
         _result = KeyboardAnalyzer.Analyze(_rec, S.Freq, (double)_threshold.Value);
+        AddCaptureNotes(_result.Notes);
         _status.Text = L.T("ui.done");
         _status.ForeColor = UiKit.Muted;
         UpdateButtons();
