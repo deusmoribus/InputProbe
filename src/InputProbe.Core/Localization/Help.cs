@@ -206,6 +206,7 @@ A ruler and two hard stops: e.g. two thick books on the pad. The mouse body shou
 3. Каждой кнопкой по очереди: 20–30 обычных одиночных кликов в спокойном темпе. Не делайте двойных кликов специально.
 4. Затем 5–10 секунд кликайте как можно быстрее — так проверяется Max CPS и дребезг на скорости.
 5. Если кнопка уже иногда «даблкликает» сама — кликайте ей подольше, дребезг проявляется не каждый раз.
+6. Закончите пробелом или кнопкой «Стоп». Клик по «Стоп» в результат не попадает. Считается одна мышь — та, которой вы кликнули первой.
 
 ## Что значат показатели
 • Presses — сколько нажатий засчитано.
@@ -223,6 +224,7 @@ A ruler and two hard stops: e.g. two thick books on the pad. The mouse body shou
 3. With each button in turn: 20–30 normal single clicks at a calm pace. Do not double-click on purpose.
 4. Then click as fast as you can for 5–10 seconds — this checks Max CPS and chatter at speed.
 5. If a button already double-clicks by itself sometimes, click it for longer: chatter does not show every time.
+6. Finish with Space or the Stop button. The click on Stop is not counted. One mouse is measured: the one you clicked first.
 
 ## What the numbers mean
 • Presses — how many presses were counted.

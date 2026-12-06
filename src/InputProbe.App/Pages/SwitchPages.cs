@@ -30,10 +30,12 @@ public sealed class ClicksPage : PageBase
     private SwitchResult? _result;
     private IntPtr _clickDevice;
     private long _lastLive;
+    private IntPtr _lastLeftDownDevice;
+    private long _lastLeftDownTicks;
 
     public ClicksPage(AppServices s) : base(s)
     {
-        _start = UiKit.Primary("", (_, _) => StartStop());
+        _start = UiKit.Primary("", (_, _) => StartStop(byMouse: true));
         _save = UiKit.Button("", (_, _) => Save());
         _report = ReportButton(() => CopyReport(Current(), _status));
         _area.Controls.Add(_areaText);
@@ -80,12 +82,20 @@ public sealed class ClicksPage : PageBase
         if (_state == RecState.Idle && _result == null) _status.Text = L.T("ui.ready");
     }
 
-    private void StartStop()
+    /// <summary>Space starts and stops the test, so it can end without a click on Stop.</summary>
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
-        if (_state != RecState.Idle) { Finish(manual: true); return; }
+        if (keyData == Keys.Space) { StartStop(byMouse: false); return true; }
+        return base.ProcessCmdKey(ref msg, keyData);
+    }
+
+    private void StartStop(bool byMouse)
+    {
+        if (_state != RecState.Idle) { Finish(manual: true, byMouse); return; }
         _rec.Clear();
         _result = null;
         _clickDevice = IntPtr.Zero;
+        _lastLeftDownDevice = IntPtr.Zero;
         MarkCaptureStart();
         _recSeconds = Selected<int>(_duration);
         _recStart = Now;
@@ -101,7 +111,11 @@ public sealed class ClicksPage : PageBase
         {
             if (e.Kind != InputKind.Mouse || e.Device == IntPtr.Zero || e.ButtonFlags == 0) continue;
             if (e.Ticks < _recStart) continue;
+            // Which mouse pressed the left button last, before filtering: tells whether Stop was clicked with it.
+            if ((e.ButtonFlags & RawMouseButtons.LeftDown) != 0) { _lastLeftDownDevice = e.Device; _lastLeftDownTicks = e.Ticks; }
+            // One mouse per run: the first one clicked. A touchpad or second mouse is ignored.
             if (_clickDevice == IntPtr.Zero) _clickDevice = e.Device;
+            else if (e.Device != _clickDevice) continue;
             foreach (var (button, down) in RawMouseButtons.Transitions(e.ButtonFlags))
                 _rec.Add(new SwitchEvent(e.Ticks, button, down));
         }
@@ -126,15 +140,26 @@ public sealed class ClicksPage : PageBase
         if (_state != RecState.Idle) { _state = RecState.Idle; _status.Text = L.T("ui.tab.left"); UpdateButtons(); }
     }
 
-    private void Finish(bool manual)
+    /// <summary>
+    /// The click on Stop is not part of the test. Its reports may still be on their way, so they are taken in
+    /// first; then only that one press (the last left-button press, if the tested mouse made it within the
+    /// last 0.4 s) and what followed it are removed. Fast clicks before it stay.
+    /// </summary>
+    private void RemoveStopClick()
     {
+        var rest = new List<InputEvent>();
+        S.Capture.Drain(rest);
+        if (rest.Count > 0) { S.Observe(rest); OnEvents(rest); }
+        if (_lastLeftDownDevice != _clickDevice || _lastLeftDownTicks < Now - (long)(0.4 * S.Freq)) return;
+        int k = _rec.FindLastIndex(e => e.Id == 0 && e.Down);
+        if (k < 0) return;
+        for (int i = _rec.Count - 1; i >= k; i--) if (_rec[i].Id == 0) _rec.RemoveAt(i);
+    }
+
+    private void Finish(bool manual, bool byMouse = false)
+    {
+        if (manual && byMouse) RemoveStopClick();
         _state = RecState.Idle;
-        if (manual)
-        {
-            // The click on "Stop" is not part of the test: drop left-button transitions of the last 0.4 s.
-            long cut = Now - (long)(0.4 * S.Freq);
-            _rec.RemoveAll(e => e.Id == 0 && e.Ticks >= cut);
-        }
         _result = SwitchAnalyzer.Analyze(_rec, S.Freq, (double)_threshold.Value);
         AddCaptureNotes(_result.Notes);
         _status.Text = L.T("ui.done");

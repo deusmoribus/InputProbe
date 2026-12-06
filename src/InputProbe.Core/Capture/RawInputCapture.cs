@@ -273,6 +273,7 @@ public sealed unsafe class RawInputCapture : IDisposable
         if (_disposed) return;
         _disposed = true;
         if (_hwnd != IntPtr.Zero) Win32.PostMessage(_hwnd, MsgStop, IntPtr.Zero, IntPtr.Zero);
-        _thread.Join(TimeSpan.FromSeconds(2));
+        // The thread signals _ready once at startup; dispose it only when the thread surely cannot touch it again.
+        if (_thread.Join(TimeSpan.FromSeconds(2))) _ready.Dispose();
     }
 }

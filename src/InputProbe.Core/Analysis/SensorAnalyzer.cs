@@ -160,11 +160,14 @@ public static class SensorAnalyzer
         // Peak speed over 4 ms windows, and reversals while moving fast.
         double peak = 0;
         long win = Math.Max(1, freq * 4 / 1000);
+        // A report carries the motion since the report before it, so the motion over [t(j), t(i)] is the sum over
+        // reports j+1..i: acc never includes r[j] itself.
+        static double Mag(MotionReport m) => Math.Sqrt((double)m.Dx * m.Dx + (double)m.Dy * m.Dy);
         int j = start; double acc = 0;
-        for (int i = start; i <= end; i++)
+        for (int i = start + 1; i <= end; i++)
         {
-            acc += Math.Sqrt((double)r[i].Dx * r[i].Dx + (double)r[i].Dy * r[i].Dy);
-            while (r[i].Ticks - r[j].Ticks > win) { acc -= Math.Sqrt((double)r[j].Dx * r[j].Dx + (double)r[j].Dy * r[j].Dy); j++; }
+            acc += Mag(r[i]);
+            while (j < i && r[i].Ticks - r[j].Ticks > win) { j++; acc -= Mag(r[j]); }
             double span = (r[i].Ticks - r[j].Ticks) / (double)freq;
             if (span >= 0.002 && i - j >= 3) peak = Math.Max(peak, acc / span);
         }
@@ -175,12 +178,11 @@ public static class SensorAnalyzer
             double ux = x / len, uy = y / len;
             double fast = peak * 0.5;
             j = start; acc = 0;
-            for (int i = start; i <= end; i++)
+            for (int i = start + 1; i <= end; i++)
             {
                 double along = r[i].Dx * ux + r[i].Dy * uy;
-                double mag = Math.Sqrt((double)r[i].Dx * r[i].Dx + (double)r[i].Dy * r[i].Dy);
-                acc += mag;
-                while (r[i].Ticks - r[j].Ticks > win) { acc -= Math.Sqrt((double)r[j].Dx * r[j].Dx + (double)r[j].Dy * r[j].Dy); j++; }
+                acc += Mag(r[i]);
+                while (j < i && r[i].Ticks - r[j].Ticks > win) { j++; acc -= Mag(r[j]); }
                 double span = (r[i].Ticks - r[j].Ticks) / (double)freq;
                 double speed = span > 0 ? acc / span : 0;
                 // A single report pointing backwards by several counts between forward reports while the stroke runs

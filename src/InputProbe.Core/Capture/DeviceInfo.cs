@@ -86,7 +86,7 @@ public static partial class DeviceEnumerator
     {
         uint chars = 0;
         Win32.GetRawInputDeviceInfo(device, Win32.RIDI_DEVICENAME, null, ref chars);
-        if (chars == 0) return "";
+        if (chars == 0 || chars > 4096) return ""; // device paths are a few hundred characters; never a huge stackalloc
         char* buf = stackalloc char[(int)chars + 1];
         if (Win32.GetRawInputDeviceInfo(device, Win32.RIDI_DEVICENAME, buf, ref chars) == uint.MaxValue) return "";
         return new string(buf).TrimEnd('\0');

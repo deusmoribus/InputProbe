@@ -228,19 +228,34 @@ public sealed class TileGrid : FlowLayoutPanel
         BackColor = Theme.P.Back;
     }
 
+    /// <summary>Shows the metrics, reusing the existing tiles: the click and keyboard pages call this four times a
+    /// second while recording, and tiles taken out of Controls keep their window handle until disposed.</summary>
     public void Show(IEnumerable<Metric> metrics, Func<Metric, Color?>? color = null)
     {
+        var shown = metrics.Where(m => !double.IsNaN(m.Value)).ToList();
         SuspendLayout();
-        Controls.Clear();
-        foreach (var m in metrics.Where(m => !double.IsNaN(m.Value)))
+        while (Controls.Count > shown.Count)
         {
+            var extra = Controls[Controls.Count - 1];
+            Controls.RemoveAt(Controls.Count - 1);
+            extra.Dispose();
+        }
+        for (int i = 0; i < shown.Count; i++)
+        {
+            var m = shown[i];
             string unit = m.Unit.Length == 0 ? "" : m.Unit.StartsWith('/') ? m.Unit : " " + m.Unit;
-            Controls.Add(new Tile { Caption = m.Name, Value = m.Value.ToString(m.Format, L.Culture) + unit, ValueColor = color?.Invoke(m) });
+            string value = m.Value.ToString(m.Format, L.Culture) + unit;
+            var c = color?.Invoke(m);
+            if (i < Controls.Count && Controls[i] is Tile t)
+            {
+                if (t.Caption == m.Name && t.Value == value && t.ValueColor == c) continue;
+                t.Caption = m.Name; t.Value = value; t.ValueColor = c;
+                t.Invalidate();
+            }
+            else Controls.Add(new Tile { Caption = m.Name, Value = value, ValueColor = c });
         }
         ResumeLayout(true);
     }
-
-    public void Clear2() { Controls.Clear(); }
 }
 
 /// <summary>The Delivery score as a ring: the arc fills to score / 10 and takes the score's colour.</summary>

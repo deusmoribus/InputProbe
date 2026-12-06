@@ -95,7 +95,7 @@ public static class DeliveryAnalyzer
             // Host jitter can pull the lower percentiles below the slot; the median is the fallback for that case.
             var snapped = Stats.SnapRate(p30) ?? Stats.SnapRate(median);
             if (snapped.HasValue) nominal = snapped.Value;
-            else { nominal = (int)Math.Round(1e6 / median); standard = false; }
+            else { nominal = Math.Max(1, (int)Math.Round(1e6 / median)); standard = false; } // < 0.5 Hz must not become 0
         }
         double T = 1e6 / nominal;
 

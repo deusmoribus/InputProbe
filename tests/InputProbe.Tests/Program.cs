@@ -534,6 +534,28 @@ public static class Tests
         Assert.True(dpi.MeasuredCpi == 0 && dpi.Notes.Count > 0, "dpi NaN distance");
     }
 
+    // Second audit 1.3: a report carries the motion since the previous one, so constant 10 counts per 1 ms report is
+    // exactly 10 000 counts/s. Counting the window's first report too gave 12 500 (+25 %).
+    public static void Sensor_ConstantSpeed_PeakIsExact()
+    {
+        foreach (int hz in new[] { 1000, 4000 })
+        {
+            var r = Enumerable.Range(0, hz / 2).Select(i => new MotionReport(Us(i * 1e6 / hz), 10, 0)).ToList();
+            var strokes = SensorAnalyzer.Segment(r, F);
+            Assert.True(strokes.Count == 1, $"{hz} Hz: one stroke, got {strokes.Count}");
+            Assert.Near(strokes[0].PeakSpeed, 10.0 * hz, 10.0 * hz * 0.01, $"{hz} Hz peak counts/s");
+        }
+    }
+
+    // Second audit 1.4: intervals longer than 2 s must not make the nominal rate 0 and the period infinite.
+    public static void Delivery_VerySlowReports_FinitePeriod()
+    {
+        var r = Enumerable.Range(0, 6).Select(i => new TimedReport(Us(i * 3e6), false, 5)).ToList();
+        var d = DeliveryAnalyzer.Analyze(r, F);
+        Assert.True(d.NominalHz >= 1 && double.IsFinite(d.PeriodUs), $"nominal {d.NominalHz}, period {d.PeriodUs}");
+        Assert.True(d.Status == DeliveryStatus.Invalid, "too few intervals is still invalid");
+    }
+
     public static void Delivery_OutOfOrderInput_SameAsSorted()
     {
         var sorted = Steady(1000, 4, jitterUs: 30);

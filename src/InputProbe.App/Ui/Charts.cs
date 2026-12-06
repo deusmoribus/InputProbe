@@ -43,6 +43,12 @@ public sealed class IntervalChart : Control
 
     protected override void OnResize(EventArgs e) { Invalidate(true); base.OnResize(e); }
 
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) { _cache?.Dispose(); _cache = null; }
+        base.Dispose(disposing);
+    }
+
     protected override void OnMouseWheel(MouseEventArgs e)
     {
         if (_data == null) return;

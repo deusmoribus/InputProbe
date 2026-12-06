@@ -47,9 +47,9 @@ public sealed class GamepadPage : PageBase
 
     public GamepadPage(AppServices s) : base(s)
     {
-        _bDelivery = UiKit.Primary("", (_, _) => Start(Test.Delivery));
-        _bIdle = UiKit.Primary("", (_, _) => Start(Test.Idle));
-        _bRange = UiKit.Primary("", (_, _) => Start(Test.Range));
+        _bDelivery = UiKit.Primary("", (_, _) => StartOrStop(Test.Delivery));
+        _bIdle = UiKit.Primary("", (_, _) => StartOrStop(Test.Idle));
+        _bRange = UiKit.Primary("", (_, _) => StartOrStop(Test.Range));
         _save = UiKit.Button("", (_, _) => Save());
         _report = ReportButton(() => CopyReport(CurrentRun(), _status));
 
@@ -68,9 +68,6 @@ public sealed class GamepadPage : PageBase
     public override void ApplyLanguage()
     {
         _lSource.Text = L.T("gp.source");
-        _bDelivery.Text = L.T("gp.test.delivery");
-        _bIdle.Text = L.T("gp.test.idle");
-        _bRange.Text = L.T("gp.test.range");
         _save.Text = L.T("ui.save");
         _report.Text = L.T("ui.report");
         _howto.ApplyLanguage();
@@ -122,10 +119,30 @@ public sealed class GamepadPage : PageBase
     private void UpdateButtons()
     {
         bool idle = _state == RecState.Idle;
-        _bDelivery.Enabled = _bIdle.Enabled = _bRange.Enabled = _source.Enabled = idle;
+        // While a test runs, its own button becomes Stop and the other two wait.
+        _bDelivery.Text = !idle && _test == Test.Delivery ? L.T("ui.stop") : L.T("gp.test.delivery");
+        _bIdle.Text = !idle && _test == Test.Idle ? L.T("ui.stop") : L.T("gp.test.idle");
+        _bRange.Text = !idle && _test == Test.Range ? L.T("ui.stop") : L.T("gp.test.range");
+        _bDelivery.Enabled = idle || _test == Test.Delivery;
+        _bIdle.Enabled = idle || _test == Test.Idle;
+        _bRange.Enabled = idle || _test == Test.Range;
+        _source.Enabled = idle;
         _save.Enabled = idle && _result != null;
         _report.Enabled = _save.Enabled;
         if (idle && _result == null && !_status.Text.Contains(':')) _status.Text = L.T("ui.ready");
+    }
+
+    private void StartOrStop(Test test)
+    {
+        if (_state == RecState.Idle) { Start(test); return; }
+        if (_state == RecState.Recording) { Finish(); return; }
+        // Still waiting for the first movement: nothing was measured, so just cancel.
+        _state = RecState.Idle;
+        S.Poller.Recording = false;
+        S.Poller.Precise = false;
+        _status.Text = L.T("ui.nothing");
+        _status.ForeColor = UiKit.Muted;
+        UpdateButtons();
     }
 
     private void Start(Test test)
@@ -252,7 +269,7 @@ public sealed class GamepadPage : PageBase
         _status.ForeColor = UiKit.Muted;
         UpdateButtons();
         Render();
-        if (_result is not DeliveryResult { Status: DeliveryStatus.Invalid }) SaveToHistory(CurrentRun(), _status);
+        if (_result != null && _result is not DeliveryResult { Status: DeliveryStatus.Invalid }) SaveToHistory(CurrentRun(), _status);
     }
 
     private void Render()
