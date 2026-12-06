@@ -32,6 +32,7 @@ dotnet tests\InputProbe.Tests\bin\Debug\net10.0-windows\InputProbe.Tests.dll
 - The tests use synthetic data, so they run without any device. Add a test for every analysis change.
 - `InputProbe.exe --preview` shows a synthetic Mouse Delivery result to check the layout without a mouse.
 - `InputProbe.Tests.dll capture-smoke 10` prints what the real capture receives for 10 seconds.
+- `InputProbe.Tests.dll delivery-csv FILE` re-analyzes a Delivery CSV export with the current code, to check an analysis change against real runs.
 
 ## Code layout
 

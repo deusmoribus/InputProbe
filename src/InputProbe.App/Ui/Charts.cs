@@ -154,13 +154,14 @@ public sealed class IntervalChart : Control
         int cLate = Theme.P.Bad.ToArgb();
         int cSlow = (Theme.IsDark ? Color.FromArgb(95, 98, 105) : Color.FromArgb(170, 170, 175)).ToArgb();
         int cBatch = Theme.P.Accent.ToArgb();
+        int cDelayed = Theme.P.Warn.ToArgb();
         double span = Math.Max(1e-9, x1 - x0);
 
         // Draw quiet classes first so problems stay on top.
-        foreach (var pass in new[] { IntervalClass.SlowGap, IntervalClass.OnTime, IntervalClass.Batched, IntervalClass.Late })
+        foreach (var pass in new[] { IntervalClass.SlowGap, IntervalClass.OnTime, IntervalClass.Batched, IntervalClass.Delayed, IntervalClass.Late })
         {
-            int color = pass switch { IntervalClass.OnTime => cOn, IntervalClass.Late => cLate, IntervalClass.Batched => cBatch, _ => cSlow };
-            bool big = pass == IntervalClass.Late || span < 0.5;
+            int color = pass switch { IntervalClass.OnTime => cOn, IntervalClass.Late => cLate, IntervalClass.Delayed => cDelayed, IntervalClass.Batched => cBatch, _ => cSlow };
+            bool big = pass is IntervalClass.Late or IntervalClass.Delayed || span < 0.5;
             for (int i = 1; i < d.TimeS.Length; i++)
             {
                 if (d.Classes[i] != pass) continue;

@@ -32,7 +32,8 @@ public static partial class L
 • IQR (Jitter) — разброс средней половины интервалов. Чем меньше, тем ровнее ритм. Меньше 10% периода — хорошо (например, < 100 мкс при 1000 Гц).
 • p1 / p99 / p99.9 — 1%, 99% и 99,9% интервалов короче этого значения. p99 и p99.9 показывают редкие задержки: если p99 больше 1,5 периода — ритм «дёргается».
 • Max — самый длинный интервал за прогон.
-• Gaps / Missed slots — пропуск: интервал длиннее 1,5 периода при быстром движении. Missed slots — сколько отчётов не пришло в этих пропусках.
+• Gaps / Missed slots — пропуск: интервал длиннее 1,5 периода при быстром движении, после которого отчётов пришло меньше, чем прошло слотов. Missed slots — сколько отчётов не пришло в этих пропусках.
+• Delayed — длинный интервал, за которым следующие отчёты пришли быстрее и догнали сетку: отчёт опоздал, но не потерян. Это задержка на стороне ПК, в оценку как пропуск не входит.
 • Slow-movement pauses — паузы, когда мышь двигалась так медленно, что ей нечего было отправить. Это не ошибка и в оценку не входит.
 • Batched — отчёты, которые Windows отдала программе одной пачкой. Это признак задержки в системе (загрузка CPU, драйверы), а не в мыши.
 • Stall — замирание: пауза длиннее 8 периодов и 4 мс при быстром движении.
@@ -66,7 +67,8 @@ public static partial class L
 • IQR (jitter) — the spread of the middle half of intervals. Smaller means a steadier rhythm. Under 10% of the period is good (e.g. < 100 µs at 1000 Hz).
 • p1 / p99 / p99.9 — 1%, 99% and 99.9% of intervals are shorter than this. p99 and p99.9 show rare delays: p99 above 1.5 periods means the rhythm stutters.
 • Max — the longest interval of the run.
-• Gaps / Missed slots — a gap is an interval longer than 1.5 periods while moving fast. Missed slots is how many reports did not arrive in those gaps.
+• Gaps / Missed slots — a gap is an interval longer than 1.5 periods while moving fast, after which fewer reports arrived than slots went by. Missed slots is how many reports did not arrive in those gaps.
+• Delayed — a long interval after which the next reports came sooner and caught up: the report was late, not lost. This is a delay on the PC side and is not scored as a gap.
 • Slow-movement pauses — pauses when the mouse moved so slowly it had nothing to send. Not an error and not scored.
 • Batched — reports Windows handed over together. A sign of delay in the system (CPU load, drivers), not in the mouse.
 • Stall — a pause longer than 8 periods and 4 ms while moving fast.

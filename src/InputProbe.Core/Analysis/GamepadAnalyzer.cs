@@ -26,6 +26,9 @@ public sealed class StickRange
     public double OuterPct { get; init; }        // median of the per-direction maxima, % of full scale
     public double CircularityErrPct { get; init; }// mean |r/outer − 1| over directions, %
     public double CoveragePct { get; init; }     // directions visited
+    /// <summary>The edge follows a square (corners at √2 of the axes), as many drivers and XInput mappings report.
+    /// Out-of-round then describes the square, not a fault.</summary>
+    public bool SquareOutput { get; init; }
     public double[] BinRadius { get; init; } = new double[RangeAnalyzerBins]; // per 10° direction, fraction of full scale
     public const int RangeAnalyzerBins = 36;
 }
@@ -67,6 +70,9 @@ public static class GamepadAnalyzer
                 : off < 8 ? Note.Of(NoteLevel.Warning, "pad.idle.offset", name, Math.Round(off, 1))
                 : Note.Of(NoteLevel.Problem, "pad.idle.drift", name, Math.Round(off, 1)));
             if (st.NoisePct > 1) notes.Add(Note.Of(NoteLevel.Warning, "pad.idle.noise", name, Math.Round(st.NoisePct, 2)));
+            // Exactly 0 with no noise over the whole run: a driver or Steam Input deadzone is cutting the centre, so
+            // drift smaller than that deadzone cannot be seen here.
+            if (st.MaxPct == 0) notes.Add(Note.Of(NoteLevel.Info, "pad.idle.deadzone", name));
         }
         if (trig > 10) notes.Add(Note.Of(NoteLevel.Warning, "pad.idle.trigger", trig));
         if (ghost > 0) notes.Add(Note.Of(NoteLevel.Problem, "pad.idle.ghost", ghost));
@@ -93,6 +99,7 @@ public static class GamepadAnalyzer
             if (st.CoveragePct < 80) { notes.Add(Note.Of(NoteLevel.Warning, "pad.range.coverage", name, Math.Round(st.CoveragePct))); continue; }
             notes.Add(st.OuterPct >= 95 ? Note.Of(NoteLevel.Good, "pad.range.full", name, Math.Round(st.OuterPct))
                 : Note.Of(NoteLevel.Warning, "pad.range.short", name, Math.Round(st.OuterPct)));
+            if (st.SquareOutput) { notes.Add(Note.Of(NoteLevel.Info, "pad.range.square", name, Math.Round(st.CircularityErrPct, 1))); continue; }
             notes.Add(st.CircularityErrPct < 6 ? Note.Of(NoteLevel.Good, "pad.range.round", name, Math.Round(st.CircularityErrPct, 1))
                 : st.CircularityErrPct < 12 ? Note.Of(NoteLevel.Warning, "pad.range.uneven", name, Math.Round(st.CircularityErrPct, 1))
                 : Note.Of(NoteLevel.Info, "pad.range.square", name, Math.Round(st.CircularityErrPct, 1)));
@@ -123,9 +130,23 @@ public static class GamepadAnalyzer
         if (visited.Count == 0) return new StickRange { BinRadius = maxR };
         double outer = Stats.Median(visited);
         double err = visited.Average(r => Math.Abs(r / outer - 1)) * 100;
+
+        // Fit a square too: at angle θ from the nearest axis its edge is 1/cos θ times the axis radius. A square gate
+        // gives ~10 % out-of-round against a circle, which is the shape, not wear; tell the two apart by which fits.
+        var square = new List<(double R, double Model)>();
+        for (int b = 0; b < bins; b++)
+        {
+            if (maxR[b] <= 0) continue;
+            double center = -Math.PI + (b + 0.5) * 2 * Math.PI / bins;
+            double fromAxis = Math.Abs(Math.IEEERemainder(center, Math.PI / 2));
+            square.Add((maxR[b], 1 / Math.Cos(fromAxis)));
+        }
+        double side = Stats.Median(square.Select(p => p.R / p.Model));
+        double squareErr = square.Average(p => Math.Abs(p.R / (side * p.Model) - 1)) * 100;
+        bool isSquare = visited.Count >= bins * 0.8 && squareErr < 5 && squareErr < err / 2;
         return new StickRange
         {
-            OuterPct = Math.Min(outer, 1.0) * 100, CircularityErrPct = err,
+            OuterPct = Math.Min(isSquare ? side : outer, 1.0) * 100, CircularityErrPct = err, SquareOutput = isSquare,
             CoveragePct = 100.0 * visited.Count / bins, BinRadius = maxR,
         };
     }

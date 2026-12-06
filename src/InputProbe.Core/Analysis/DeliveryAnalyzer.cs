@@ -6,7 +6,9 @@ public readonly record struct TimedReport(long Ticks, bool Batched, int Motion =
 
 public enum DeliveryStatus { Ok, Limited, Invalid }
 
-public enum IntervalClass : byte { OnTime, Batched, Late, SlowGap }
+/// <summary>Late: a slot was lost. Delayed: the interval was long, but the next report(s) came sooner and made up
+/// for it, so nothing was lost; the host just delivered one report late.</summary>
+public enum IntervalClass : byte { OnTime, Batched, Late, SlowGap, Delayed }
 
 public sealed class DeliveryResult
 {
@@ -27,6 +29,8 @@ public sealed class DeliveryResult
     public double MaxUs { get; init; }
     public double BatchedPct { get; init; }
     public int Gaps { get; init; }
+    /// <summary>Long intervals made up by the reports right after them: delivered late, nothing lost.</summary>
+    public int Delayed { get; init; }
     public int SlowGaps { get; init; }
     public long MissedSlots { get; init; }
     public double DeliveredPct { get; init; }
@@ -101,7 +105,7 @@ public static class DeliveryAnalyzer
 
         // Speed estimate around each report (counts per µs) for telling "nothing to send" gaps from real ones.
         long missed = 0;
-        int gaps = 0, slowGaps = 0, stalls = 0, slowReports = 0, motionReports = 0;
+        int gaps = 0, delayed = 0, slowGaps = 0, stalls = 0, slowReports = 0, motionReports = 0;
         double longest = 0, longestAt = 0;
         for (int i = 1; i < n; i++)
         {
@@ -116,9 +120,15 @@ public static class DeliveryAnalyzer
             bool slow = motionAware && IsSlowAround(reports, time, i, T);
             if (slow) { cls[i] = IntervalClass.SlowGap; slowGaps++; continue; }
 
-            cls[i] = IntervalClass.Late;
-            gaps++;
-            missed += Math.Max(0, (long)Math.Round(dt[i] / T) - 1);
+            // A report that reached the host late is followed by one or more that come sooner (or batched, 0 µs)
+            // until the timeline is back on its slots. Counting those catch-up reports tells a late delivery
+            // (as many reports as slots: nothing lost) from a lost report.
+            double span = dt[i];
+            int got = 1;
+            for (int k = i + 1; k < n && (cls[k] == IntervalClass.Batched || dt[k] < 0.8 * T); k++) { span += dt[k]; got++; }
+            long lost = Math.Max(0, (long)Math.Round(span / T) - got);
+            if (lost > 0) { cls[i] = IntervalClass.Late; gaps++; missed += lost; }
+            else { cls[i] = IntervalClass.Delayed; delayed++; }
             if (dt[i] > Math.Max(8 * T, 4000)) stalls++;
             if (dt[i] > longest) { longest = dt[i]; longestAt = time[i]; }
         }
@@ -170,6 +180,7 @@ public static class DeliveryAnalyzer
         if (userHz > 0 && (Stats.SnapRate(p30) ?? Stats.SnapRate(median)) is int detected && detected != userHz)
             notes.Add(Note.Of(NoteLevel.Warning, "delivery.warn.userhz", userHz, detected));
         if (slowGaps > 0) notes.Add(Note.Of(NoteLevel.Info, "delivery.info.slowgaps", slowGaps));
+        if (delayed > 0) notes.Add(Note.Of(NoteLevel.Info, "delivery.info.delayed", delayed));
         if (penalty == 0 && status == DeliveryStatus.Ok)
         {
             // "Clean" only when it really was; otherwise say what was seen and that it is too small to score.
@@ -184,7 +195,7 @@ public static class DeliveryAnalyzer
             NominalHz = nominal, NominalFromUser = userHz > 0, NominalStandard = standard, PeriodUs = T,
             MedianUs = median, IqrUs = iqr, P01Us = Stats.Percentile(sorted, 1), P99Us = p99,
             P999Us = Stats.Percentile(sorted, 99.9), MaxUs = sorted.Count > 0 ? sorted[^1] : 0,
-            BatchedPct = batchedPct, Gaps = gaps, SlowGaps = slowGaps, MissedSlots = missed, DeliveredPct = deliveredPct,
+            BatchedPct = batchedPct, Gaps = gaps, Delayed = delayed, SlowGaps = slowGaps, MissedSlots = missed, DeliveredPct = deliveredPct,
             SlowSharePct = slowShare, LongestGapUs = longest, LongestGapAtS = longestAt,
             Score = status == DeliveryStatus.Invalid ? 0 : score, Notes = notes,
             TimeS = time, IntervalUs = dt, Classes = cls,

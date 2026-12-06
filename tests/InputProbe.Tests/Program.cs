@@ -28,6 +28,18 @@ if (args.Length > 1 && args[0] == "dump-en")
     return 0;
 }
 
+// "delivery-csv FILE": re-analyzes the CSV exported from a Delivery run (time_s, class) with the current analyzer.
+if (args.Length > 1 && args[0] == "delivery-csv")
+{
+    const long f = 10_000_000;
+    var rows = File.ReadLines(args[1]).Skip(1).Select(l => l.Split(',')).Where(c => c.Length >= 4).ToList();
+    var reports = rows.Select(c => new TimedReport((long)Math.Round(double.Parse(c[1], System.Globalization.CultureInfo.InvariantCulture) * f), c[3] == "Batched")).ToList();
+    var d = DeliveryAnalyzer.Analyze(reports, f, 0, motionAware: false);
+    Console.WriteLine($"rate {d.NominalHz} Hz, score {d.Score}, gaps {d.Gaps}, missed {d.MissedSlots}, delayed {d.Delayed}, delivered {d.DeliveredPct:0.00} %, stalls/longest {d.LongestGapUs:0} us");
+    foreach (var n in d.Notes) Console.WriteLine($"  {n.Level} {n.Key} {string.Join(", ", n.Args)} (-{n.Points})");
+    return 0;
+}
+
 // "system": prints the USB map and the Windows checks of this PC (manual check).
 if (args.Length > 0 && args[0] == "system")
 {
@@ -554,6 +566,70 @@ public static class Tests
         var d = DeliveryAnalyzer.Analyze(r, F);
         Assert.True(d.NominalHz >= 1 && double.IsFinite(d.PeriodUs), $"nominal {d.NominalHz}, period {d.PeriodUs}");
         Assert.True(d.Status == DeliveryStatus.Invalid, "too few intervals is still invalid");
+    }
+
+    // From a real 1000 Hz run: 1530 µs then 550 µs is one report delivered late, not a lost one. Only an interval
+    // that the following reports do not make up for loses slots.
+    public static void Delivery_DelayedReport_IsNotMissed()
+    {
+        var t = new List<double>();
+        double now = 0;
+        for (int i = 0; i < 5000; i++)
+        {
+            double dt = 1000;
+            if (i % 500 == 100) dt = 1530;        // late…
+            else if (i % 500 == 101) dt = 470;    // …and the next one catches up
+            else if (i == 2550) dt = 2000;        // a real loss: one slot, nothing catches up
+            now += dt;
+            t.Add(now);
+        }
+        // A delay made up by two batched reports (2977 µs, then 0, 0), as in the same run.
+        int at = 3800;
+        t[at] = t[at - 1] + 2977; t[at + 1] = t[at]; t[at + 2] = t[at];
+        for (int i = at + 3; i < t.Count; i++) t[i] = t[i - 1] + 1000;
+        var reports = t.Select((us, i) => new TimedReport(Us(us), i > 0 && t[i] == t[i - 1], 10)).ToList();
+        var r = DeliveryAnalyzer.Analyze(reports, F);
+        Assert.True(r.MissedSlots == 1, "missed " + r.MissedSlots);
+        Assert.True(r.Gaps == 1, "gaps " + r.Gaps);
+        Assert.True(r.Delayed == 9, "delayed " + r.Delayed); // 8 caught up by a quick report (i = 100…3600) + 1 by two batched
+        Assert.True(r.Classes.Count(c => c == IntervalClass.Delayed) == 9, "delayed class");
+    }
+
+    // From a real XInput run at 125 Hz: 3975 µs, 12018 µs, 3999 µs is a phase jump of the poll, not a lost report.
+    public static void Delivery_ControllerPhaseJump_IsNotMissed()
+    {
+        var t = new List<double> { 0 };
+        for (int i = 1; i < 1250; i++) t.Add(t[^1] + (i == 600 ? 3975 : i == 601 ? 12018 : i == 602 ? 3999 : 8000));
+        var r = DeliveryAnalyzer.Analyze(t.Select(us => new TimedReport(Us(us), false)).ToList(), F, 0, motionAware: false);
+        Assert.True(r.MissedSlots == 0 && r.Delayed == 1, $"missed {r.MissedSlots}, delayed {r.Delayed}");
+    }
+
+    static List<(double X, double Y)> Edge(Func<double, double> radius) =>
+        Enumerable.Range(0, 3600).Select(i => i * Math.PI / 1800).Select(a =>
+        {
+            double r = Math.Min(radius(a), 1.5);
+            return (Math.Clamp(r * Math.Cos(a) * 32767, -32768, 32767), Math.Clamp(r * Math.Sin(a) * 32767, -32768, 32767));
+        }).ToList();
+
+    // From a real Range run: radius 1.0 on the axes and 1.414 on the diagonals is a square output, not uneven travel.
+    public static void Range_SquareOutput_IsRecognized()
+    {
+        var square = GamepadAnalyzer.RangeStick(Edge(a => 1 / Math.Max(Math.Abs(Math.Cos(a)), Math.Abs(Math.Sin(a)))));
+        Assert.True(square.SquareOutput, $"square, out-of-round {square.CircularityErrPct:0.0}");
+        Assert.Near(square.OuterPct, 100, 1, "square outer");
+        var circle = GamepadAnalyzer.RangeStick(Edge(_ => 0.98));
+        Assert.True(!circle.SquareOutput && circle.CircularityErrPct < 1, "circle");
+        var lumpy = GamepadAnalyzer.RangeStick(Edge(a => 0.95 + 0.1 * Math.Sin(3 * a)));
+        Assert.True(!lumpy.SquareOutput && lumpy.CircularityErrPct > 4, $"worn stick is not square ({lumpy.CircularityErrPct:0.0})");
+    }
+
+    public static void Idle_ExactZero_SaysDeadzone()
+    {
+        var still = Enumerable.Repeat(new InputProbe.Core.Capture.PadState(), 100).ToList();
+        var r = GamepadAnalyzer.Idle(still);
+        Assert.True(r.Notes.Count(n => n.Key == "pad.idle.deadzone") == 2, "both sticks");
+        var noisy = Enumerable.Range(0, 100).Select(i => new InputProbe.Core.Capture.PadState { LX = (short)(i % 3 * 40), RX = 30 }).ToList();
+        Assert.True(!GamepadAnalyzer.Idle(noisy).Notes.Any(n => n.Key == "pad.idle.deadzone"), "a live stick has no deadzone note");
     }
 
     public static void Delivery_OutOfOrderInput_SameAsSorted()
