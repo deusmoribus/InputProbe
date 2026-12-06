@@ -123,8 +123,8 @@ public static partial class L
         ["delivery.info.delayed"] = ("Delayed: {0} — отчёт пришёл позже, но следующий пришёл раньше и догнал сетку. Ничего не потеряно: это задержка на стороне ПК, в Missed slots не входит.", "Delayed: {0} — a report arrived late, but the next one came sooner and caught up. Nothing was lost: this is a delay on the PC side and is not counted as missed slots."),
         ["delivery.info.slowgaps"] = ("Slow-movement pauses: {0} — мыши нечего было отправлять, в оценку не входят.", "Slow-movement pauses: {0} — the mouse had nothing to send; not scored."),
         ["delivery.good.clean"] = ("Отчёты пришли ровно, без пропусков и пачек.", "Reports arrived evenly, without gaps or batches."),
-        ["delivery.good.minor"] = ("Отчёты пришли ровно. Мелочи слишком малы, чтобы влиять на оценку: Gaps {0} (Missed slots: {1}, самый длинный {3} мс), Batched: {2}.",
-                                   "Reports arrived evenly. Minor events too small to affect the score: gaps {0} (missed slots: {1}, longest {3} ms), batched reports: {2}."),
+        ["delivery.good.minor"] = ("Отчёты пришли ровно. Мелочи слишком малы, чтобы влиять на оценку: Gaps {0} (Missed slots: {1}), Batched: {2}, самый длинный интервал {3} мс.",
+                                   "Reports arrived evenly. Minor events too small to affect the score: gaps {0} (missed slots: {1}), batched reports: {2}, longest interval {3} ms."),
 
         // ---------- sensor page ----------
         ["sn.mode"] = ("Тест:", "Test:"),
@@ -213,6 +213,7 @@ public static partial class L
         ["gp.needxinput"] = ("Этот тест читает положение стиков через XInput — выберите слот XInput.", "This test reads stick positions via XInput — pick an XInput slot."),
         ["capture.dropped"] = ("Во время замера программа потеряла {0} отчётов: окно не успевало их забирать. Результат недостоверен — повторите замер, закрыв тяжёлые программы.", "InputProbe lost {0} reports during this run because the window could not keep up. The result is not reliable: run it again with heavy programs closed."),
         ["capture.late"] = ("{0} раз очередь Raw Input не удалось прочитать сразу: часть отчётов пришла позже и с неточным временем. Тайминг этого замера ненадёжен.", "{0} times the Raw Input queue could not be read at once, so some reports arrived late with inexact times. The timing of this run is not reliable."),
+        ["kb.focus.lost"] = ("Тест остановлен: окно InputProbe потеряло фокус. Клавиши, зажатые в этот момент, в результат не вошли.", "Test stopped: the InputProbe window lost focus. Keys held at that moment are left out of the result."),
         ["gp.xinput.note"] = ("XInput: отчёт засчитывается, когда меняется состояние, и время ограничено опросом драйвера. Для точного тайминга физического геймпада используйте источник HID.", "XInput: a report counts when the state changes, and timing is limited by the driver poll. For exact timing of a physical pad use the HID source."),
         ["gp.idle"] = ("Left: Offset {0:0.0}%, Noise {1:0.00}% · Right: Offset {2:0.0}%, Noise {3:0.00}%", "Left: Offset {0:0.0}%, Noise {1:0.00}% · Right: Offset {2:0.0}%, Noise {3:0.00}%"),
         ["gp.range"] = ("Left: Outer range {0:0}%, Out-of-round {1:0.0}% · Right: Outer range {2:0}%, Out-of-round {3:0.0}% · Triggers: {4}/{5} из 255", "Left: Outer range {0:0}%, Out-of-round {1:0.0}% · Right: Outer range {2:0}%, Out-of-round {3:0.0}% · Triggers: {4}/{5} of 255"),

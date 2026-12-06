@@ -82,7 +82,7 @@ public static partial class L
         ["delivery.info.delayed"] = "Delayed：{0} — 报告晚到，但下一个报告提前到达并追上了节拍。没有丢失任何报告：这是电脑端的延迟，不计入 Missed slots。",
         ["delivery.info.slowgaps"] = "Slow-movement pauses：{0} — 鼠标没有可发送的数据，不计入评分。",
         ["delivery.good.clean"] = "报告到达均匀，没有间断也没有成批。",
-        ["delivery.good.minor"] = "报告到达均匀。以下轻微情况不影响评分：Gaps {0}（Missed slots：{1}，最长 {3} ms），Batched：{2}。",
+        ["delivery.good.minor"] = "报告到达均匀。以下轻微情况不影响评分：Gaps {0}（Missed slots：{1}），Batched：{2}，最长间隔 {3} ms。",
 
         // ---------- mouse sensor ----------
         ["sn.mode"] = "测试：",
@@ -171,6 +171,7 @@ public static partial class L
         ["gp.needxinput"] = "此测试通过 XInput 读取摇杆位置 — 请选择一个 XInput 插槽。",
         ["capture.dropped"] = "本次测量中 InputProbe 丢失了 {0} 个报告：窗口来不及取走它们。结果不可靠，请关闭占用资源的程序后重新测量。",
         ["capture.late"] = "有 {0} 次无法立即读取 Raw Input 队列，部分报告延迟到达且时间不准确。本次测量的时间数据不可靠。",
+        ["kb.focus.lost"] = "测试已停止：InputProbe 窗口失去了焦点。此时按住的按键不计入结果。",
         ["gp.xinput.note"] = "XInput：状态改变时才计为一次报告，时间精度受驱动轮询限制。要精确测量实体手柄的时间，请使用 HID 来源。",
         ["gp.idle"] = "左：Offset {0:0.0}%，Noise {1:0.00}% · 右：Offset {2:0.0}%，Noise {3:0.00}%",
         ["gp.range"] = "左：Outer range {0:0}%，Out-of-round {1:0.0}% · 右：Outer range {2:0}%，Out-of-round {3:0.0}% · Triggers：{4}/{5}（满值 255）",

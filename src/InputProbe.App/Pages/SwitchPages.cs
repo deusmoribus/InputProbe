@@ -312,6 +312,9 @@ public sealed class KeyboardPage : PageBase
     public override void OnTick()
     {
         if (_state != RecState.Recording) return;
+        // Keys are recorded only while InputProbe is in front. Once it is not, key releases are not seen and the
+        // held keys would stay "down"; stop the test instead of measuring holds that span the switch.
+        if (Form.ActiveForm == null || Form.ActiveForm != FindForm()) { Finish(focusLost: true); return; }
         _held.Text = L.F("kb.held", _down.Count == 0 ? "—" : string.Join(" + ", _down.Select(KeyName)));
         double elapsed = Seconds(Now - _recStart);
         if (_recSeconds > 0 && elapsed >= _recSeconds) { Finish(); return; }
@@ -330,14 +333,24 @@ public sealed class KeyboardPage : PageBase
         if (_state != RecState.Idle) { _state = RecState.Idle; _status.Text = L.T("ui.tab.left"); UpdateButtons(); }
     }
 
-    private void Finish()
+    private void Finish(bool focusLost = false)
     {
         _state = RecState.Idle;
         S.Capture.KeyboardEnabled = false;
         _held.Text = "";
+        if (focusLost)
+        {
+            // A press whose release was never seen has no hold time: drop each held key's last press.
+            foreach (int id in _down)
+            {
+                int k = _rec.FindLastIndex(e => e.Item1.Id == id && e.Item1.Down);
+                if (k >= 0) _rec.RemoveAt(k);
+            }
+            _down.Clear();
+        }
         _result = KeyboardAnalyzer.Analyze(_rec, S.Freq, (double)_threshold.Value);
         AddCaptureNotes(_result.Notes);
-        _status.Text = L.T("ui.done");
+        _status.Text = focusLost ? L.T("kb.focus.lost") : L.T("ui.done");
         _status.ForeColor = UiKit.Muted;
         UpdateButtons();
         Render();

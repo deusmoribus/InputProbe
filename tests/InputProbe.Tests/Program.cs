@@ -670,6 +670,28 @@ public static class Tests
     }
 
     // ---------- 0.2: history, report, USB map, HID sticks ----------
+    // The folder is read once; Add/Delete/Clear keep the copy in memory the same as the disk.
+    public static void History_CacheMatchesDisk()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "inputprobe-test-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new InputProbe.Core.History.HistoryStore(dir);
+            Assert.True(store.List().Count == 0, "empty");
+            var h = new ExportHeader("InputProbe", "0.3.5", "controller-range", DateTimeOffset.UtcNow, "Pad", "", "", "Windows");
+            var range = GamepadAnalyzer.Range(new List<InputProbe.Core.Capture.PadState> { new() { LeftTrigger = 255, RightTrigger = 128 } });
+            var a = store.Add(h, range);
+            var cached = store.List();
+            var fromDisk = new InputProbe.Core.History.HistoryStore(dir).List();
+            Assert.True(cached.Count == 1 && fromDisk.Count == 1 && cached[0].Id == fromDisk[0].Id, "added once, same id");
+            Assert.True(cached[0].Metrics.Select(m => m.Name).SequenceEqual(fromDisk[0].Metrics.Select(m => m.Name)), "same metrics");
+            Assert.True(fromDisk[0].Get("Left trigger steps") != null, "trigger steps are in the summary");
+            store.Delete(a.Id);
+            Assert.True(store.List().Count == 0 && new InputProbe.Core.History.HistoryStore(dir).List().Count == 0, "deleted in both");
+        }
+        finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+    }
+
     public static void History_SaveListCompareDelete()
     {
         string dir = Path.Combine(Path.GetTempPath(), "inputprobe-test-" + Guid.NewGuid().ToString("N"));

@@ -52,29 +52,49 @@ public sealed class HistoryStore
         };
         Directory.CreateDirectory(Folder);
         File.WriteAllText(PathFor(rec), JsonSerializer.Serialize(rec, Options));
+        lock (_gate) _cache?.Add(rec);
         return rec;
     }
 
+    // The folder is read once; Add, Delete and Clear keep the copy in memory up to date, so opening the History
+    // tab does not parse every file again. Reload() reads the folder anew.
+    private readonly object _gate = new();
+    private List<RunRecord>? _cache;
+
     public List<RunRecord> List()
     {
-        if (!Directory.Exists(Folder)) return new();
+        lock (_gate)
+        {
+            _cache ??= ReadAll();
+            return _cache.OrderByDescending(r => r.AtUtc).ToList();
+        }
+    }
+
+    /// <summary>Forgets the copy in memory; the next List() reads the folder again.</summary>
+    public void Reload() { lock (_gate) _cache = null; }
+
+    private List<RunRecord> ReadAll()
+    {
         var list = new List<RunRecord>();
+        if (!Directory.Exists(Folder)) return list;
         foreach (var f in Directory.EnumerateFiles(Folder, "*.json"))
         {
             try { if (JsonSerializer.Deserialize<RunRecord>(File.ReadAllText(f), Options) is { } r) list.Add(r); }
             catch { /* a damaged file is skipped */ }
         }
-        return list.OrderByDescending(r => r.AtUtc).ToList();
+        return list;
     }
 
     public void Delete(string id)
     {
+        lock (_gate) _cache?.RemoveAll(r => r.Id == id);
         if (!Directory.Exists(Folder)) return;
         foreach (var f in Directory.EnumerateFiles(Folder, $"*-{id}.json")) File.Delete(f);
     }
 
     public int Clear()
     {
+        lock (_gate) _cache = new();
         if (!Directory.Exists(Folder)) return 0;
         int n = 0;
         foreach (var f in Directory.EnumerateFiles(Folder, "*.json")) { File.Delete(f); n++; }

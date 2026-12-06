@@ -65,6 +65,8 @@ public static class Summary
             new("Right out-of-round", r.Right.CircularityErrPct, "%", Better.Lower, "0.0"),
             new("Left trigger", r.LeftTriggerMax, "/255", Better.Higher, "0"),
             new("Right trigger", r.RightTriggerMax, "/255", Better.Higher, "0"),
+            new("Left trigger steps", r.LeftTriggerSteps, "", Better.Higher, "0"),
+            new("Right trigger steps", r.RightTriggerSteps, "", Better.Higher, "0"),
         },
         _ => new(),
     };

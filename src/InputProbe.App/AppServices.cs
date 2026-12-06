@@ -51,9 +51,14 @@ public sealed class AppServices : IDisposable
         _ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
         Capture = new RawInputCapture();
         Poller = new XInputPoller { Enabled = false };
-        Capture.DevicesChanged += () => _ui.Post(_ => RefreshDevices(), null);
+        // Plugging in one receiver adds several interfaces, each with its own notification: list the devices once
+        // after they have settled, not once per notification.
+        _deviceTimer.Tick += (_, _) => { _deviceTimer.Stop(); RefreshDevices(); };
+        Capture.DevicesChanged += () => _ui.Post(_ => { _deviceTimer.Stop(); _deviceTimer.Start(); }, null);
         RefreshDevices();
     }
+
+    private readonly System.Windows.Forms.Timer _deviceTimer = new() { Interval = 150 };
 
     public static string Version =>
         Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "0.0.0";
@@ -61,6 +66,11 @@ public sealed class AppServices : IDisposable
     public void RefreshDevices()
     {
         try { Devices = DeviceEnumerator.List(); } catch { Devices = Array.Empty<DeviceInfo>(); }
+        // Forget decoders and rate counters of devices that are gone (handles are not reused while we watch,
+        // but the maps should not grow with every reconnect).
+        var present = Devices.Select(d => d.Handle).ToHashSet();
+        foreach (var gone in _hid.Keys.Where(h => !present.Contains(h)).ToList()) _hid.Remove(gone);
+        foreach (var gone in _live.Keys.Where(h => !present.Contains(h)).ToList()) _live.Remove(gone);
         DevicesChanged?.Invoke();
     }
 
@@ -126,6 +136,7 @@ public sealed class AppServices : IDisposable
 
     public void Dispose()
     {
+        _deviceTimer.Dispose();
         Poller.Dispose();
         Capture.Dispose();
     }

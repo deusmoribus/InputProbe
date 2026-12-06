@@ -37,7 +37,8 @@ public static partial class L
 • Slow-movement pauses — паузы, когда мышь двигалась так медленно, что ей нечего было отправить. Это не ошибка и в оценку не входит.
 • Batched — отчёты, которые Windows отдала программе одной пачкой. Это признак задержки в системе (загрузка CPU, драйверы), а не в мыши.
 • Stall — замирание: пауза длиннее 8 периодов и 4 мс при быстром движении.
-• Longest gap — самая длинная пауза и на какой секунде прогона она была (её видно на графике).
+• Longest gap — самый длинный интервал (пропуск или Delayed) и на какой секунде прогона он был (его видно на графике).
+• Stalls — интервалы длиннее 8 периодов (не меньше 4 мс): курсор в этот момент замирает, даже если отчёты потом пришли пачкой. Входят в оценку.
 
 ## График
 Каждая точка — один интервал. Зелёные — вовремя, красные — пропуски, серые — паузы от медленного движения, синие — пачки. Пунктир — номинальный период. Ровная зелёная полоса у пунктира — идеальный результат.
@@ -72,7 +73,8 @@ public static partial class L
 • Slow-movement pauses — pauses when the mouse moved so slowly it had nothing to send. Not an error and not scored.
 • Batched — reports Windows handed over together. A sign of delay in the system (CPU load, drivers), not in the mouse.
 • Stall — a pause longer than 8 periods and 4 ms while moving fast.
-• Longest gap — the longest pause and the second of the run it happened at (visible on the chart).
+• Longest gap — the longest interval (a gap or a delayed report) and the second of the run it happened at (visible on the chart).
+• Stalls — intervals longer than 8 periods (at least 4 ms): the cursor freezes for that moment even if the reports then arrive in a batch. Scored.
 
 ## Chart
 Each dot is one interval. Green — on time, red — gaps, grey — slow-movement pauses, blue — batches. The dashed line is the nominal period. A flat green band on the dashed line is a perfect result.
