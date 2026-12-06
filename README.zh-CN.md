@@ -97,6 +97,12 @@ src/InputProbe.App     WinForms 界面
 tests/InputProbe.Tests 基于合成数据的分析和 Raw Input 解析测试
 ```
 
+## 社区
+
+- 提问和分享测试结果：[Discussions](https://github.com/deusmoribus/InputProbe/discussions) — Q&A、Show and tell、Ideas，可以用中文。
+- 报告问题：[Issue 表单](https://github.com/deusmoribus/InputProbe/issues/new/choose)。安全漏洞请私下报告，见 [SECURITY.md](SECURITY.md)。
+- 想参与贡献？请阅读 [CONTRIBUTING.md](CONTRIBUTING.md) 和 [Code of Conduct](CODE_OF_CONDUCT.md)。
+
 ## 许可证
 
 MIT — 见 [LICENSE](LICENSE)。

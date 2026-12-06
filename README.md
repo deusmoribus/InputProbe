@@ -99,6 +99,12 @@ src/InputProbe.App     WinForms interface
 tests/InputProbe.Tests analysis and Raw Input parsing tests on synthetic data
 ```
 
+## Community
+
+- Questions and results: [Discussions](https://github.com/deusmoribus/InputProbe/discussions) — Q&A, Show and tell, Ideas.
+- Bugs: [issue forms](https://github.com/deusmoribus/InputProbe/issues/new/choose). Security issues: privately, see [SECURITY.md](SECURITY.md).
+- Want to help? Read [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md).
+
 ## License
 
 MIT — see [LICENSE](LICENSE).

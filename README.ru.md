@@ -101,6 +101,12 @@ src/InputProbe.App     интерфейс WinForms
 tests/InputProbe.Tests тесты анализа и разбора Raw Input на синтетических данных
 ```
 
+## Сообщество
+
+- Вопросы и результаты замеров: [Discussions](https://github.com/deusmoribus/InputProbe/discussions) — Q&A, Show and tell, Ideas. Можно по-русски.
+- Баги: [формы issues](https://github.com/deusmoribus/InputProbe/issues/new/choose). Уязвимости — приватно, см. [SECURITY.md](SECURITY.md).
+- Хотите помочь? [CONTRIBUTING.md](CONTRIBUTING.md) и [Code of Conduct](CODE_OF_CONDUCT.md).
+
 ## Лицензия
 
 MIT — см. [LICENSE](LICENSE).

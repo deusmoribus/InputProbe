@@ -1,0 +1,68 @@
+name: Bug report
+description: Something in InputProbe does not work or shows a wrong result.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! English, Russian or Chinese are all fine. · Можно писать по-русски. · 可以用中文填写。
+        Before attaching screenshots or reports, check they don't show your user name, folder paths or serial numbers.
+  - type: input
+    id: version
+    attributes:
+      label: InputProbe version
+      description: Shown in the window title, e.g. 0.3.1.
+      placeholder: "0.3.1"
+    validations:
+      required: true
+  - type: dropdown
+    id: build
+    attributes:
+      label: Which download
+      options:
+        - Zip (self-contained)
+        - Small exe (needs .NET 10)
+        - Built from source
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      description: Settings → System → About, e.g. Windows 11 24H2.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where
+      options:
+        - Mouse Delivery
+        - Mouse Sensor
+        - Clicks
+        - Keyboard
+        - Controller
+        - History
+        - System
+        - Devices
+        - Start-up / whole app
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened and what you expected
+      description: Steps to reproduce help a lot.
+    validations:
+      required: true
+  - type: textarea
+    id: device
+    attributes:
+      label: Device and connection
+      description: Model, VID:PID from the Devices tab, cable or receiver, polling rate.
+  - type: textarea
+    id: report
+    attributes:
+      label: Markdown report
+      description: Paste the text from the Report button, if the problem is about a result.
+      render: markdown

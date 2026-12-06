@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question or help with a measurement
+    url: https://github.com/deusmoribus/InputProbe/discussions/categories/q-a
+    about: Ask in Discussions → Q&A (English, Russian or Chinese).
+  - name: Share your results
+    url: https://github.com/deusmoribus/InputProbe/discussions/categories/show-and-tell
+    about: Post a report from the Report button in Discussions → Show and tell.
+  - name: Security vulnerability
+    url: https://github.com/deusmoribus/InputProbe/security/advisories/new
+    about: Report privately, not in a public issue.

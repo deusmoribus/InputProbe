@@ -1,0 +1,23 @@
+title: "[Q] "
+labels: []
+body:
+  - type: markdown
+    attributes:
+      value: |
+        English, Russian or Chinese are all fine. · Можно по-русски. · 可以用中文。 Check the in-app guide first — it explains every number.
+  - type: textarea
+    id: question
+    attributes:
+      label: Your question
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device, connection and polling rate
+      placeholder: "e.g. wireless mouse on a 1K receiver, rear USB port, 1000 Hz"
+  - type: textarea
+    id: report
+    attributes:
+      label: Markdown report (Report button)
+      render: markdown
