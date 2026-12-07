@@ -338,7 +338,7 @@ public sealed class DeliveryPage : PageBase
         for (int i = 0; i < 10_000; i++)
         {
             if (i % 997 == 500 || (i >= 6200 && i < 6214)) continue; // rare gaps and one 15 ms stall
-            double us = i * 1000 + (rnd.NextDouble() - 0.5) * 60;
+            double us = i * 1000 + (rnd.NextDouble() - 0.5) * 60 + (i % 1300 == 650 ? 700 : 0); // and a few late-but-not-lost reports
             reports.Add(new TimedReport((long)(us * f / 1e6), i % 1500 == 3, 12));
         }
         _result = DeliveryAnalyzer.Analyze(reports, f);

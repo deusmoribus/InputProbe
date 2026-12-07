@@ -3,6 +3,7 @@ using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using InputProbe.Core.Analysis;
 using InputProbe.Core.Capture;
+using InputProbe.Core.Localization;
 
 namespace InputProbe.App.Ui;
 
@@ -149,14 +150,14 @@ public sealed class IntervalChart : Control
             if (yMax / T > 8 && k % 2 == 1) continue;
             int y = PadT + h - (int)(k * T / yMax * h);
             if (k == 1) g.DrawLine(dash, PadL, y, PadL + w, y);
-            g.DrawString($"{k * T:0}", Font, brush, 2, y - 7);
+            g.DrawString(string.Create(L.Culture, $"{k * T:0}"), Font, brush, 2, y - 7);
         }
         double span = _x1 - _x0;
         double step = NiceStep(span / 8);
         for (double s = Math.Ceiling(_x0 / step) * step; s <= _x1 + 1e-9; s += step)
         {
             int x = PadL + (int)((s - _x0) / span * w);
-            g.DrawString(step < 1 ? $"{s:0.###} s" : $"{s:0} s", Font, brush, x - 10, PadT + h + 4);
+            g.DrawString(step < 1 ? string.Create(L.Culture, $"{s:0.###} s") : string.Create(L.Culture, $"{s:0} s"), Font, brush, x - 10, PadT + h + 4);
         }
 
         // Longest gap marker.
@@ -166,7 +167,7 @@ public sealed class IntervalChart : Control
             using var red = new Pen(Color.FromArgb(200, Theme.P.Bad), 1.5f) { DashStyle = DashStyle.Dot };
             g.DrawLine(red, x, PadT, x, PadT + h);
             using var rb = new SolidBrush(Theme.P.Bad);
-            string label = $"{d.LongestGapUs / 1000:0.00} ms";
+            string label = string.Create(L.Culture, $"{d.LongestGapUs / 1000:0.00} ms");
             var size = g.MeasureString(label, Font);
             float lx = Math.Min(x + 4, PadL + w - size.Width - 2);
             g.DrawString(label, Font, rb, lx, PadT + 2);
@@ -181,7 +182,7 @@ public sealed class IntervalChart : Control
             g.SmoothingMode = SmoothingMode.AntiAlias;
             using var ring = new Pen(Theme.P.Text, 1.5f);
             g.DrawEllipse(ring, px - 4, py - 4, 8, 8);
-            string text = $"{d.TimeS[_hover]:0.0000} s · {v:0} µs ({v / T:0.00}×) · {ClassName(d.Classes[_hover])}";
+            string text = string.Create(L.Culture, $"{d.TimeS[_hover]:0.0000} s · {v:0} µs ({v / T:0.00}×) · {ClassName(d.Classes[_hover])}");
             var size = g.MeasureString(text, Font);
             float bx = Math.Clamp(px + 10, PadL + 2, PadL + w - size.Width - 8);
             float by = Math.Clamp(py - size.Height - 10, PadT + 2, PadT + h - size.Height - 6);
@@ -308,7 +309,7 @@ public sealed class HistogramChart : Control
         foreach (double t in new[] { 0.0, 0.5, 1.0, 1.5, 2.0, 2.5 })
         {
             float x = PadL + (float)(t / 0.05) * bw;
-            g.DrawString($"{t:0.0}T", Font, brush, x - 8, PadT + h + 4);
+            g.DrawString(string.Create(L.Culture, $"{t:0.0}T"), Font, brush, x - 8, PadT + h + 4);
         }
         g.DrawString("≥3T", Font, brush, PadL + Bins * bw - 6, PadT + h + 4);
         g.DrawString($"{max}", Font, brush, 2, PadT - 2);

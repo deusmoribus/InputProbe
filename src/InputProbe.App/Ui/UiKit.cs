@@ -155,7 +155,7 @@ public static class UiKit
     {
         using var dlg = new SaveFileDialog
         {
-            FileName = $"InputProbe_{baseName}_{DateTime.Now:yyyyMMdd_HHmmss}.json",
+            FileName = $"InputProbe_{baseName}_{DateTime.UtcNow:yyyyMMdd_HHmmss}Z.json", // UTC: a shared file must not show the time zone
             Filter = "JSON (*.json)|*.json",
             InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
         };

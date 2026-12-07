@@ -15,6 +15,26 @@ Open-source input device tester for Windows: mouse, keyboard, controller.
 
 **[⬇ Download the latest release](https://github.com/deusmoribus/InputProbe/releases/latest)** — unzip and run `InputProbe.exe`, nothing to install.
 
+<details>
+<summary>Windows SmartScreen warns about the file — why, and how to check it</summary>
+
+The exe is not code-signed, so SmartScreen shows "Windows protected your PC" on first start (**More info → Run anyway**). To check that the file is the one GitHub built:
+
+```powershell
+certutil -hashfile InputProbe-vX.Y.Z-win-x64.zip SHA256
+```
+
+The value must match the line in `SHA256SUMS.txt` from the same release. `BUILDINFO.txt` in the zip names the commit and the GitHub Actions run that built it.
+
+</details>
+
+**What it is for**
+
+- Is my 1000/4000/8000 Hz mouse or receiver really delivering every report — or does a USB port, hub or the PC drop and delay them?
+- Is that double click a worn switch? Does the scroll wheel jump back?
+- What DPI does the sensor really have, does it accelerate, does it lose tracking or snap lines?
+- Does my controller's stick drift, is its travel full and round, do its buttons chatter?
+
 ## Screenshots
 
 | Mouse Delivery | Mouse Sensor |
@@ -22,7 +42,9 @@ Open-source input device tester for Windows: mouse, keyboard, controller.
 | [![Mouse Delivery tab with the step-by-step guide](docs/screenshots/mouse-delivery.png)](docs/screenshots/mouse-delivery.png) | [![Mouse Sensor tab, True DPI test with its guide](docs/screenshots/mouse-sensor.png)](docs/screenshots/mouse-sensor.png) |
 
 <details>
-<summary>Controller tab (dark theme)</summary>
+<summary>Keyboard map and Controller (dark theme)</summary>
+
+![Keyboard tab with the live key map: keys held now and pressed during the test](docs/screenshots/keyboard-map.png)
 
 ![Controller tab with the live stick and trigger view](docs/screenshots/controller.png)
 
@@ -32,13 +54,13 @@ Open-source input device tester for Windows: mouse, keyboard, controller.
 
 | Tab | What it measures |
 |---|---|
-| **Mouse Delivery** | How evenly mouse reports reach Windows: report rate, missed slots, delay tail (p99/p99.9), batched reports, stalls. A Delivery score from 1 to 10 that says which part cost the points. A chart of every interval. |
-| **Mouse Sensor** | **True DPI** with a ruler and stops, sensor **Acceleration** (slow and fast passes between the same stops), **Tracking & Speed**: straightness, peak speed in m/s, tracking losses. |
-| **Clicks** | Button chatter (false double clicks), press lengths, shortest gap, Max CPS — for each of the 5 buttons. |
-| **Keyboard** | Key chatter, auto-repeat, Rollover (how many keys register at once), a polling-rate estimate. |
-| **Controller** | Delivery via **HID** (the physical device) or **XInput** — including **virtual pads from Steam Input / DS4Windows**. Stick drift at rest, roundness and reach of stick travel, trigger travel, a live stick view — also for DualSense / Switch Pro over HID, without Steam. |
-| **History** | Every finished run, saved on this PC. Pick two runs of the same test to see what got better or worse, metric by metric. |
-| **System** | Windows settings that matter for input — pointer acceleration and speed, power plan, USB selective suspend, battery, Game Mode, GPU scheduling, Memory Integrity, timer, refresh rate — with where to change each. View only. |
+| **Mouse Delivery** | How evenly mouse reports reach Windows: report rate, missed slots, reports that were only **delayed** (late, nothing lost), delay tail (p99/p99.9), batched reports, stalls. A Delivery score from 1 to 10 that says which part cost the points. A chart of every interval — hover a point for its time and length — and a hint when the mouse goes through a USB hub. **Wake-up**: how a (wireless) mouse resumes after resting. |
+| **Mouse Sensor** | **True DPI** with a ruler and stops (remembered per mouse model), sensor **Acceleration** (slow and fast passes between the same stops), **Tracking & Speed**: straightness, peak speed in m/s, tracking losses, **angle snapping**. |
+| **Clicks** | Button chatter (false double clicks), press lengths, shortest gap, Max CPS — for each of the 5 buttons — and the **scroll wheel**: notches and **wheel reversals** (a worn encoder jumping back). |
+| **Keyboard** | Key chatter, auto-repeat, Rollover (how many keys register at once), a polling-rate estimate, and a live **keyboard map**. Stops by itself if you switch to another window; explains when Rapid Trigger on a magnetic keyboard looks like chatter. |
+| **Controller** | Delivery via **HID** (the physical device) or **XInput** — including **virtual pads from Steam Input / DS4Windows**. Stick drift at rest (and whether a deadzone hides it), roundness and reach of stick travel — recognising **square output** —, trigger travel and steps, **button chatter**, a live stick view — also for DualSense / Switch Pro over HID, without Steam. |
+| **History** | Every finished run, saved on this PC. Pick two runs of the same test to see what got better or worse, metric by metric, and copy it as an **A vs B** Markdown table. |
+| **System** | Windows settings that matter for input — pointer acceleration and speed, power plan, USB selective suspend, battery, Game Mode, GPU scheduling, Memory Integrity, timer, refresh rate — with where to change each. View only. **Copy diagnostics** puts it all, with each device's USB path, on the clipboard — names only, no serials. |
 | **Devices** | Every mouse, keyboard and controller with its name, VID:PID, connection type and live report rate, plus a **USB map**: controller → hubs → device. |
 
 Every tab has an expandable step-by-step guide and an explanation of every number. Test and measurement names are in English (as in reviews and forums); explanations follow the interface language.
@@ -51,7 +73,7 @@ Every result can be saved as JSON (Mouse Delivery also as CSV with every interva
 - **No network.** There is no network code and no telemetry.
 - **No third-party dependencies.** Only .NET and the Windows API; not a single NuGet package.
 - **The keyboard is recorded only during a test and only while the InputProbe window is in front** — typing into other programs is never recorded.
-- **Writes to disk** only `%AppData%\InputProbe\settings.json` (language, theme), the run history in `%AppData%\InputProbe\history` (can be turned off on the History tab) and files you save yourself. Times are stored in UTC.
+- **Writes to disk** only `%AppData%\InputProbe\settings.json` (language, theme, History and guide switches, the True DPI measured per mouse model as VID:PID — no names or serials), the run history in `%AppData%\InputProbe\history` (can be turned off on the History tab) and files you save yourself. Times are stored in UTC.
 - **Honest limits.** The Delivery score does not depend on the rate: a steady 1000 Hz and a steady 8000 Hz both get 10, and the rate is shown separately. Pauses from slow mouse movement are not counted as errors. With too little data the result is marked as unreliable instead of showing a green number.
 
 ## How it works
@@ -59,7 +81,7 @@ Every result can be saved as JSON (Mouse Delivery also as CSV with every interva
 - Raw Input is captured on a dedicated high-priority thread (MMCSS "Games") through a message-only window; every report is stamped with `Stopwatch` (QPC) when it arrives.
 - Reports Windows handed over in one batch are marked and left out of the interval statistics.
 - The nominal rate is the one you set or the nearest standard rate (125…8000 Hz) from the lower part of the distribution; non-standard rates (Bluetooth) are shown as they are.
-- A gap is an interval longer than 1.5 periods while moving fast enough (at least 1 count per slot); otherwise it is a "slow-movement pause".
+- A gap is an interval longer than 1.5 periods while moving fast enough (at least 1 count per slot); otherwise it is a "slow-movement pause". If the following reports catch up with the slot grid, nothing was lost and the interval is **Delayed** instead.
 - Mouse Delivery starts recording only once the movement is continuous (0.2 s), so a nudge while pressing Start is not counted as a gap.
 - Sensor tests split the movement into passes at pauses and at turning points; passes that cannot be a measurement (not straight, very different length, the pointer moving to a button) are left out and marked.
 - XInput is polled on its own thread; during the Delivery test continuously (one core busy for 10 s).
