@@ -12,7 +12,7 @@
          against ships with it. The framework-dependent build runs on whatever .NET 10 the user has installed, and
          precompiled code made for a different patch crashed there (0xC0000602 in coreclr, v0.3.0). -->
     <PublishReadyToRun Condition="'$(SelfContained)' == 'true'">true</PublishReadyToRun>
-    <Version>0.4.0</Version>
+    <Version>0.4.1</Version>
     <Product>InputProbe</Product>
     <Description>Open-source input device tester for Windows</Description>
   </PropertyGroup>
