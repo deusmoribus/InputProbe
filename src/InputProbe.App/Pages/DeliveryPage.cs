@@ -35,7 +35,7 @@ public sealed class DeliveryPage : PageBase
 
     // ---------- Wake-up: rest, then a sharp move; how the reports resume ----------
     private enum WakeState { Off, Quiet, Armed, Recording }
-    private readonly Button _wakeStart, _wakeReport;
+    private readonly Button _wakeStart, _wakeSave, _wakeReport;
     private readonly ComboBox _wakeIdle = UiKit.Combo(90);
     private readonly Label _lWake = UiKit.Wrap(), _lWakeIdle = UiKit.Text();
     private readonly Label _wakeStatus = UiKit.Text("", UiKit.Medium);
@@ -55,6 +55,7 @@ public sealed class DeliveryPage : PageBase
         _save.Enabled = false;
         _report = ReportButton(() => CopyReport(Current(), _status));
         _wakeStart = UiKit.Button("", (_, _) => WakeStartStop());
+        _wakeSave = UiKit.Button("", (_, _) => WakeSave());
         _wakeReport = ReportButton(() => CopyReport(WakeCurrent(), _wakeStatus));
 
         // Docked top-to-bottom: add in reverse order.
@@ -70,7 +71,7 @@ public sealed class DeliveryPage : PageBase
             Card(UiKit.Row(_lDevice, _device, _lDuration, _duration, _lTarget, _target), UiKit.Row(_start, _save, _report, _live), _howto),
             Card(UiKit.Row(_status), result, _notes),
             Card(UiKit.Row(_chartCaption), _chart, UiKit.Row(_histCaption), _hist),
-            Card(UiKit.Row(_lWake), UiKit.Row(_lWakeIdle, _wakeIdle, _wakeStart, _wakeReport), UiKit.Row(_wakeStatus), _wakeTiles, _wakeNotes));
+            Card(UiKit.Row(_lWake), UiKit.Row(_lWakeIdle, _wakeIdle, _wakeStart, _wakeSave, _wakeReport), UiKit.Row(_wakeStatus), _wakeTiles, _wakeNotes));
 
         S.DevicesChanged += () => FillDevices(_device, d => d.Kind == InputKind.Mouse);
         ApplyLanguage();
@@ -90,6 +91,7 @@ public sealed class DeliveryPage : PageBase
         _histCaption.Text = L.T("dl.hist");
         _lWake.Text = L.T("wake.about");
         _lWakeIdle.Text = L.T("wake.idle");
+        _wakeSave.Text = L.T("ui.save");
         _wakeReport.Text = L.T("ui.report");
         FillDurations(_wakeIdle, new[] { 5, 10, 30, 60 }, manual: false, defaultIndex: 1);
         RenderWake();
@@ -111,7 +113,7 @@ public sealed class DeliveryPage : PageBase
         _wakeStart.Text = _wake == WakeState.Off ? L.T("wake.start") : L.T("ui.stop");
         _wakeStart.Enabled = _state == RecState.Idle;
         _wakeIdle.Enabled = _wake == WakeState.Off;
-        _wakeReport.Enabled = _wake == WakeState.Off && _wakeResult != null;
+        _wakeReport.Enabled = _wakeSave.Enabled = _wake == WakeState.Off && _wakeResult != null;
         _device.Enabled = _duration.Enabled = _target.Enabled = _state == RecState.Idle;
         _save.Enabled = _state == RecState.Idle && _result != null && _result.Status != DeliveryStatus.Invalid;
         if (_preview) _save.Enabled = false;
@@ -251,6 +253,13 @@ public sealed class DeliveryPage : PageBase
         if (_wakeResult == null) { _wakeTiles.Show(Array.Empty<Metric>()); _wakeNotes.Clear(); return; }
         _wakeTiles.Show(Summary.For(_wakeResult), m => m.Name == "Settle time" && m.Value > 25 ? UiKit.Warn : null);
         _wakeNotes.Show(_wakeResult.Notes);
+    }
+
+    private void WakeSave()
+    {
+        if (WakeCurrent() is not { } c) return;
+        var path = UiKit.SaveDialog(this, "mouse-wakeup", ResultExporter.ToJson(c.Item1, c.Item2));
+        if (path != null) _wakeStatus.Text = L.F("ui.saved", path);
     }
 
     private (ExportHeader, object)? WakeCurrent() => _wakeResult == null ? null : (S.Header("mouse-wakeup", _wakeResultDevice), _wakeResult);
