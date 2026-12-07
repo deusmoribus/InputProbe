@@ -310,7 +310,10 @@ public sealed class KeyboardPage : PageBase
         UpdateButtons();
     }
 
-    public static int KeyId(in InputEvent e) => e.VKey | ((e.KeyFlags & 2) != 0 ? 0x10000 : 0);
+    /// <summary>Virtual key, plus 0x10000 for the right-hand variant: the E0 flag (right Ctrl/Alt, arrows…), or for
+    /// Shift the right key's scan code 0x36 — both Shifts report VK_SHIFT and neither sets E0.</summary>
+    public static int KeyId(in InputEvent e) =>
+        e.VKey | ((e.KeyFlags & 2) != 0 || (e.VKey == 0x10 && e.MakeCode == 0x36) ? 0x10000 : 0);
 
     public static string KeyName(int id)
     {
@@ -321,7 +324,7 @@ public sealed class KeyboardPage : PageBase
             Keys.Oemcomma => ",", Keys.OemPeriod => ".", Keys.OemMinus => "-", Keys.Oemplus => "=",
             _ => k.ToString(),
         };
-        return (id & 0x10000) != 0 && (k is Keys.Return or Keys.ControlKey or Keys.Menu) ? name + " (R)" : name;
+        return (id & 0x10000) != 0 && (k is Keys.Return or Keys.ControlKey or Keys.Menu or Keys.ShiftKey) ? name + " (R)" : name;
     }
 
     public override void OnEvents(List<InputEvent> events)

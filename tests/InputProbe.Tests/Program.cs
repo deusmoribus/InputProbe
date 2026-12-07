@@ -776,6 +776,15 @@ public static class Tests
         Assert.True(turn.Reversals == 0, "turning the wheel back for good is not a reversal");
         var paused = WheelAnalyzer.Analyze(Scroll((-1, 15, 40), (1, 1, 500), (-1, 15, 500)), F);
         Assert.True(paused.Reversals == 0, "a single step after a pause is the hand, not the encoder");
+        // High-resolution wheel: a one-notch kick back split into four 30-unit reports is still one reversal.
+        var hr = new List<WheelEvent>();
+        double ht = 0;
+        foreach (int d in Enumerable.Repeat(-30, 40).Concat(Enumerable.Repeat(30, 4)).Concat(Enumerable.Repeat(-30, 40))) { ht += 8000; hr.Add(new WheelEvent(Us(ht), d)); }
+        Assert.True(WheelAnalyzer.Analyze(hr, F).Reversals == 1, "high-res kick back");
+        var hrTurn = new List<WheelEvent>();
+        ht = 0;
+        foreach (int d in Enumerable.Repeat(-30, 40).Concat(Enumerable.Repeat(30, 12)).Concat(Enumerable.Repeat(-30, 40))) { ht += 8000; hrTurn.Add(new WheelEvent(Us(ht), d)); }
+        Assert.True(WheelAnalyzer.Analyze(hrTurn, F).Reversals == 0, "three notches back is the hand");
         var hires = WheelAnalyzer.Analyze(new List<WheelEvent> { new(0, -40), new(Us(5000), -40), new(Us(10000), -40) }, F);
         Assert.True(hires.HighResolution && Math.Abs(hires.Notches - 1) < 1e-9, "high-resolution wheel");
         Assert.True(WheelAnalyzer.Analyze(new List<WheelEvent>(), F).Notes.Single().Key == "wheel.none", "no wheel");
@@ -825,6 +834,8 @@ public static class Tests
         var awake = WakeAnalyzer.Analyze(Enumerable.Range(0, 600).Select(i => new TimedReport(Us(i * 1000.0), false, 10)).ToList(), F, 10);
         Assert.True(awake.SettleMs == 0 && awake.Notes.Any(n => n.Key == "wake.settle.fast"), "a wired mouse settles at once");
         Assert.True(WakeAnalyzer.Analyze(r.Take(10).ToList(), F, 10).Notes.Any(n => n.Key == "wake.few"), "too few reports");
+        var allBatched = WakeAnalyzer.Analyze(Enumerable.Range(0, 40).Select(i => new TimedReport(0, i > 0, 10)).ToList(), F, 10);
+        Assert.True(allBatched.Notes.Any(n => n.Key == "wake.unsettled") && allBatched.NominalHz == 0, "all batched: no rate, no NaN period");
     }
 
     // Note keys built from a prefix must exist in every language.

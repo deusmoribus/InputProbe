@@ -114,7 +114,8 @@ public sealed class DeliveryPage : PageBase
         _wakeStart.Enabled = _state == RecState.Idle;
         _wakeIdle.Enabled = _wake == WakeState.Off;
         _wakeReport.Enabled = _wakeSave.Enabled = _wake == WakeState.Off && _wakeResult != null;
-        _device.Enabled = _duration.Enabled = _target.Enabled = _state == RecState.Idle;
+        _duration.Enabled = _target.Enabled = _state == RecState.Idle;
+        _device.Enabled = _state == RecState.Idle && _wake == WakeState.Off; // Wake-up uses the selected mouse too
         _save.Enabled = _state == RecState.Idle && _result != null && _result.Status != DeliveryStatus.Invalid;
         if (_preview) _save.Enabled = false;
         _report.Enabled = _save.Enabled;
@@ -185,6 +186,7 @@ public sealed class DeliveryPage : PageBase
         _wakeDevice = Selected<IntPtr>(_device);
         _wakeQuietSince = Now;
         _wakeRec.Clear();
+        MarkCaptureStart();
         _wake = WakeState.Quiet;
         _wakeStatus.ForeColor = UiKit.Accent;
         UpdateButtons();
@@ -240,6 +242,7 @@ public sealed class DeliveryPage : PageBase
     {
         _wake = WakeState.Off;
         _wakeResult = WakeAnalyzer.Analyze(_wakeRec.ToList(), S.Freq, Seconds(_wakeAt - _wakeQuietSince));
+        AddCaptureNotes(_wakeResult.Notes);
         _wakeResultDevice = S.Find(_wakeDevice);
         _wakeStatus.Text = L.T("ui.done") + "  " + S.NameOf(_wakeDevice);
         _wakeStatus.ForeColor = UiKit.Muted;

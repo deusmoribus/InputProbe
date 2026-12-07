@@ -56,7 +56,11 @@ public static class WheelAnalyzer
         for (int r = 1; r < runs.Count - 1; r++)
         {
             var (start, end, _) = runs[r];
-            if (end - start + 1 > 2 || runs[r - 1].Sign != runs[r + 1].Sign) continue;
+            // At most two notches the wrong way: two reports on a normal wheel, the same distance in many smaller
+            // reports on a high-resolution one.
+            int against = 0;
+            for (int k = start; k <= end; k++) against += Math.Abs(events[k].Delta);
+            if (against > 2 * Notch || runs[r - 1].Sign != runs[r + 1].Sign) continue;
             if (ms(events[start].Ticks - events[start - 1].Ticks) > RunGapMs || ms(events[end + 1].Ticks - events[end].Ticks) > RunGapMs) continue;
             reversals++;
             at.Add(ms(events[start].Ticks - t0) / 1000);

@@ -90,7 +90,7 @@ public sealed class KeyMatrixView : Control
         Row(3.25f, 0, K("Caps", 0x14, 1.75f), K("A", 'A'), K("S", 'S'), K("D", 'D'), K("F", 'F'), K("G", 'G'), K("H", 'H'), K("J", 'J'),
             K("K", 'K'), K("L", 'L'), K(";", 0xBA), K("'", 0xDE), K("Enter", 0x0D, 2.25f));
         Row(4.25f, 0, K("Shift", 0x10, 2.25f), K("Z", 'Z'), K("X", 'X'), K("C", 'C'), K("V", 'V'), K("B", 'B'), K("N", 'N'), K("M", 'M'),
-            K(",", 0xBC), K(".", 0xBE), K("/", 0xBF), K("Shift", 0x10, 2.75f), Gap(1.25f), K("↑", 0x26 | Ext));
+            K(",", 0xBC), K(".", 0xBE), K("/", 0xBF), K("Shift", 0x10 | Ext, 2.75f), Gap(1.25f), K("↑", 0x26 | Ext));
         Row(5.25f, 0, K("Ctrl", 0x11, 1.25f), K("Win", 0x5B | Ext, 1.25f), K("Alt", 0x12, 1.25f), K("", 0x20, 6.25f),
             K("Alt", 0x12 | Ext, 1.25f), K("Win", 0x5C | Ext, 1.25f), K("☰", 0x5D | Ext, 1.25f), K("Ctrl", 0x11 | Ext, 1.25f),
             Gap(0.25f), K("←", 0x25 | Ext), K("↓", 0x28 | Ext), K("→", 0x27 | Ext));
@@ -102,7 +102,7 @@ public sealed class KeyMatrixView : Control
             var k = keys[i];
             bool ext = (k.Id & Ext) != 0;
             int vk = k.Id & 0xFFFF;
-            bool sided = vk is 0x11 or 0x12; // left Ctrl/Alt are never extended, right ones always
+            bool sided = vk is 0x10 or 0x11 or 0x12; // left and right Shift/Ctrl/Alt have their own ids
             if (!sided) keys[i] = k with { AltId = ext ? vk : vk | Ext };
         }
         return keys;

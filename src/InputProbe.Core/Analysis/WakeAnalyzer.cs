@@ -40,6 +40,13 @@ public static class WakeAnalyzer
         var steady = Enumerable.Range(1, r.Count - 1).Where(i => !r[i].Batched && Ms(i) >= 200).Select(Us).OrderBy(v => v).ToList();
         if (steady.Count < 20) steady = Enumerable.Range(1, r.Count - 1).Where(i => !r[i].Batched).Select(Us).OrderBy(v => v).ToList();
         double median = Stats.Percentile(steady, 50);
+        if (!(median > 0))
+        {
+            // Every report after the first arrived batched: there is no interval to find a rate from.
+            notes.Add(Note.Of(NoteLevel.Warning, "wake.unsettled"));
+            notes.Add(Note.Of(NoteLevel.Info, "wake.limit"));
+            return new WakeResult { IdleBeforeS = idleBeforeS, SettleMs = double.NaN, FirstIntervalMs = double.NaN, Notes = notes };
+        }
         int hz = Stats.SnapRate(median) ?? (median > 0 ? (int)Math.Round(1e6 / median) : 0);
         double T = hz > 0 ? 1e6 / hz : median;
 
