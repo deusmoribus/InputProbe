@@ -24,7 +24,7 @@ The exe is not code-signed, so SmartScreen shows "Windows protected your PC" on 
 certutil -hashfile InputProbe-vX.Y.Z-win-x64.zip SHA256
 ```
 
-The value must match the line in `SHA256SUMS.txt` from the same release. `BUILDINFO.txt` in the zip names the commit and the GitHub Actions run that built it.
+The value must match the line in `SHA256SUMS.txt` from the same release — GitHub also shows each file's sha256 on the release page. `BUILDINFO.txt` in the zip names the commit and the GitHub Actions run that built it.
 
 </details>
 

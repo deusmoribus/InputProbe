@@ -24,7 +24,7 @@ exe 没有代码签名，因此首次启动时 SmartScreen 会显示「Windows �
 certutil -hashfile InputProbe-vX.Y.Z-win-x64.zip SHA256
 ```
 
-结果必须与同一版本 `SHA256SUMS.txt` 中的那一行一致。压缩包中的 `BUILDINFO.txt` 写明了构建它的提交和 GitHub Actions 运行。
+结果必须与同一版本 `SHA256SUMS.txt` 中的那一行一致 — GitHub 也会在发布页面上显示每个文件的 sha256。压缩包中的 `BUILDINFO.txt` 写明了构建它的提交和 GitHub Actions 运行。
 
 </details>
 
