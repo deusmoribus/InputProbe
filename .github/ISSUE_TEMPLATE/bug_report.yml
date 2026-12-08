@@ -11,8 +11,8 @@ body:
     id: version
     attributes:
       label: InputProbe version
-      description: Shown in the window title, e.g. 0.3.1.
-      placeholder: "0.3.1"
+      description: Shown in the window title, e.g. 0.4.2.
+      placeholder: "0.4.2"
     validations:
       required: true
   - type: dropdown
@@ -37,9 +37,9 @@ body:
     attributes:
       label: Where
       options:
-        - Mouse Delivery
+        - Mouse Delivery (incl. Wake-up)
         - Mouse Sensor
-        - Clicks
+        - Clicks (incl. scroll wheel)
         - Keyboard
         - Controller
         - History
