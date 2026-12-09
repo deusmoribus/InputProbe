@@ -62,9 +62,12 @@ public sealed class KeyMatrixView : Control
         string name = key.Label.Length > 0 ? key.Label : "Space";
         var st = StatsOf(key);
         string text = st is not { Presses: > 0 } ? L.F("km.tip.none", name)
-            : L.F("km.tip", name, st.Presses, UiKit.N(st.MedianHoldMs), UiKit.N(st.MinHoldMs), UiKit.N(st.MinReleaseToPressMs), st.Chatter, st.ShortPresses);
+            : L.F("km.tip", name, st.Presses, Ms(st.MedianHoldMs), Ms(st.MinHoldMs), Ms(st.MinReleaseToPressMs), st.Chatter, st.ShortPresses);
         _tip.Show(text, this, e.X + 14, e.Y + 18);
     }
+
+    /// <summary>"57.1 ms", or "—" with no unit when there is no value (one press has no gap).</summary>
+    private static string Ms(double v) => double.IsNaN(v) ? "—" : L.F("km.ms", v);
 
     protected override void OnMouseLeave(EventArgs e)
     {
