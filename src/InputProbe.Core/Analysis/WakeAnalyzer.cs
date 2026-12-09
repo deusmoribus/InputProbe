@@ -47,7 +47,7 @@ public static class WakeAnalyzer
             notes.Add(Note.Of(NoteLevel.Info, "wake.limit"));
             return new WakeResult { IdleBeforeS = idleBeforeS, SettleMs = double.NaN, FirstIntervalMs = double.NaN, Notes = notes };
         }
-        int hz = Stats.SnapRate(median) ?? (median > 0 ? (int)Math.Round(1e6 / median) : 0);
+        int hz = Stats.SnapRate(median) ?? Math.Max(1, (int)Math.Round(1e6 / median)); // as in Delivery: below 0.5 Hz is 1, not 0
         double T = hz > 0 ? 1e6 / hz : median;
 
         int first100 = 0, batched100 = 0;

@@ -27,7 +27,7 @@ jobs:
 
       - name: Test
         run: |
-          dotnet build InputProbe.slnx -c Release -nologo
+          dotnet build InputProbe.slnx -c Release -nologo -p:TreatWarningsAsErrors=true
           dotnet tests/InputProbe.Tests/bin/Release/net10.0-windows/InputProbe.Tests.dll
 
       - name: Check the version matches the tag

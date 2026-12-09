@@ -37,18 +37,11 @@ The value must match the line in `SHA256SUMS.txt` from the same release — GitH
 
 ## Screenshots
 
-| Mouse Delivery | Mouse Sensor |
+| Mouse Delivery | Keyboard map |
 |---|---|
-| [![Mouse Delivery tab with the step-by-step guide](docs/screenshots/mouse-delivery.png)](docs/screenshots/mouse-delivery.png) | [![Mouse Sensor tab, True DPI test with its guide](docs/screenshots/mouse-sensor.png)](docs/screenshots/mouse-sensor.png) |
-
-<details>
-<summary>Keyboard map and Controller (dark theme)</summary>
-
-![Keyboard tab with the live key map: keys held now and pressed during the test](docs/screenshots/keyboard-map.png)
-
-![Controller tab with the live stick and trigger view](docs/screenshots/controller.png)
-
-</details>
+| [![Mouse Delivery result: score ring, numbers and the interval chart with delayed reports in orange](docs/screenshots/mouse-delivery.png)](docs/screenshots/mouse-delivery.png) | [![Keyboard tab with the live key map: keys held now in blue, pressed during the test in green](docs/screenshots/keyboard-map.png)](docs/screenshots/keyboard-map.png) |
+| **Mouse Sensor** | **Controller** |
+| [![Mouse Sensor tab, True DPI test](docs/screenshots/mouse-sensor.png)](docs/screenshots/mouse-sensor.png) | [![Controller tab with the live stick and trigger view](docs/screenshots/controller.png)](docs/screenshots/controller.png) |
 
 ## What it does
 

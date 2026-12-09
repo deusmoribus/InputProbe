@@ -39,18 +39,11 @@ certutil -hashfile InputProbe-vX.Y.Z-win-x64.zip SHA256
 
 Интерфейс на русском, английском и китайском; на скриншотах — английский.
 
-| Mouse Delivery | Mouse Sensor |
+| Mouse Delivery | Схема клавиатуры |
 |---|---|
-| [![Вкладка Mouse Delivery с пошаговой инструкцией](docs/screenshots/mouse-delivery.png)](docs/screenshots/mouse-delivery.png) | [![Вкладка Mouse Sensor, тест True DPI с инструкцией](docs/screenshots/mouse-sensor.png)](docs/screenshots/mouse-sensor.png) |
-
-<details>
-<summary>Схема клавиатуры и Controller (тёмная тема)</summary>
-
-![Вкладка Keyboard со схемой клавиатуры: зажатые сейчас и нажатые за тест клавиши](docs/screenshots/keyboard-map.png)
-
-![Вкладка Controller с живым видом стиков и курков](docs/screenshots/controller.png)
-
-</details>
+| [![Результат Mouse Delivery: кольцо оценки, показатели и график интервалов с опоздавшими отчётами (оранжевые)](docs/screenshots/mouse-delivery.png)](docs/screenshots/mouse-delivery.png) | [![Вкладка Keyboard со схемой клавиатуры: синим — зажатые сейчас, зелёным — нажатые за тест](docs/screenshots/keyboard-map.png)](docs/screenshots/keyboard-map.png) |
+| **Mouse Sensor** | **Controller** |
+| [![Вкладка Mouse Sensor, тест True DPI](docs/screenshots/mouse-sensor.png)](docs/screenshots/mouse-sensor.png) | [![Вкладка Controller с живым видом стиков и курков](docs/screenshots/controller.png)](docs/screenshots/controller.png) |
 
 ## Что умеет
 

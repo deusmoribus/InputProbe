@@ -37,18 +37,11 @@ certutil -hashfile InputProbe-vX.Y.Z-win-x64.zip SHA256
 
 ## 截图
 
-[![Mouse Delivery 页面（中文界面）及分步说明](docs/screenshots/mouse-delivery-zh.png)](docs/screenshots/mouse-delivery-zh.png)
-
-<details>
-<summary>Mouse Sensor、键盘图与 Controller（深色主题）</summary>
-
-![Mouse Sensor 页面，True DPI 测试](docs/screenshots/mouse-sensor.png)
-
-![Keyboard 页面的键盘图：当前按住和测试中按过的按键](docs/screenshots/keyboard-map.png)
-
-![Controller 页面，摇杆和扳机的实时视图](docs/screenshots/controller.png)
-
-</details>
+| Mouse Delivery（中文界面） | 键盘图 |
+|---|---|
+| [![Mouse Delivery 结果（中文界面）：评分圆环、各项数值和间隔图，橙色为晚到的报告](docs/screenshots/mouse-delivery-zh.png)](docs/screenshots/mouse-delivery-zh.png) | [![Keyboard 页面的键盘图：蓝色为当前按住，绿色为测试中按过](docs/screenshots/keyboard-map.png)](docs/screenshots/keyboard-map.png) |
+| **Mouse Sensor** | **Controller** |
+| [![Mouse Sensor 页面，True DPI 测试](docs/screenshots/mouse-sensor.png)](docs/screenshots/mouse-sensor.png) | [![Controller 页面，摇杆和扳机的实时视图](docs/screenshots/controller.png)](docs/screenshots/controller.png) |
 
 ## 功能
 
