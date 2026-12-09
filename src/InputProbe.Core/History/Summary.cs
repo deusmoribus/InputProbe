@@ -96,6 +96,8 @@ public static class Summary
         new("Missed slots", d.MissedSlots, "", Better.Lower, "0"),
         new("Batched", d.BatchedPct, "%", Better.Lower, "0.00"),
         new("Longest gap", d.LongestGapUs / 1000, "ms", Better.Lower, "0.00"),
+        new("Score spread", d.RepeatScores.Length > 1 ? d.RepeatScores.Max() - d.RepeatScores.Min() : double.NaN, "", Better.Lower, "0.0"),
+        new("PC pauses", d.HostChecked ? d.HostStalls : double.NaN, "", Better.Lower, "0"),
     };
 
     /// <summary>Which of two values is better for this metric: +1 if b is better, −1 if worse, 0 if equal or not rated.</summary>

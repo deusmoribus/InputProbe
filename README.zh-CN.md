@@ -47,12 +47,12 @@ certutil -hashfile InputProbe-vX.Y.Z-win-x64.zip SHA256
 
 | 页面 | 测量内容 |
 |---|---|
-| **Mouse Delivery** | 鼠标报告到达 Windows 的均匀程度：报告频率、丢失的报告槽、只是**晚到**的报告（Delayed，没有丢失）、延迟尾部（p99/p99.9）、成批到达的报告、停顿。1 到 10 的 Delivery score，并说明扣分原因。每个间隔的图表（光标悬停可查看时间和长度）和直方图；鼠标经过 USB 集线器时给出提示。**Wake-up**：（无线）鼠标静止后如何恢复报告。 |
+| **Mouse Delivery** | 鼠标报告到达 Windows 的均匀程度：报告频率、丢失的报告槽、只是**晚到**的报告（Delayed，没有丢失）、延迟尾部（p99/p99.9）、成批到达的报告、停顿。1 到 10 的 Delivery score，并说明扣分原因。每个间隔的图表（光标悬停可查看时间和长度）和直方图；鼠标经过 USB 集线器时给出提示。**PC pauses**：间断期间电脑本身是否停顿 — 可以判断是鼠标还是电脑的问题。**重复 ×3** 并显示差值。**Wake-up**：（无线）鼠标静止后如何恢复报告。 |
 | **Mouse Sensor** | 用尺子和挡块测量 **True DPI**（按鼠标型号记住），传感器 **Acceleration**（在相同挡块之间慢速和快速移动），**Tracking & Speed**：直线度、以 m/s 表示的最高速度、追踪丢失、**angle snapping**。 |
 | **Clicks** | 按键 Chatter（误双击）、按下时长、最短间隔、Max CPS — 5 个按键分别统计 — 以及**滚轮**：格数和 **Wheel reversals**（磨损的编码器往回跳）。 |
 | **Keyboard** | 按键 Chatter、自动重复、Rollover（同时能识别多少个键）、Polling rate 估计，以及实时**键盘图**。切换到其他窗口时测试自动停止；说明磁轴键盘的 Rapid Trigger 何时看起来像抖动。 |
 | **Controller** | 通过 **HID**（实体设备）或 **XInput**（包括 **Steam Input / DS4Windows 的虚拟手柄**）测量 Delivery。静止时的摇杆漂移（以及死区是否把它隐藏）、摇杆行程的圆度和范围（能识别**方形输出**）、扳机行程和步数、**按键抖动**、摇杆实时视图 — DualSense / Switch Pro 通过 HID 也可以，无需 Steam。 |
-| **History** | 本机上所有已完成的测试。选择同一测试的两条记录，逐项查看哪些变好了、哪些变差了，并复制为 **A vs B** Markdown 表格。 |
+| **History** | 本机上所有已完成的测试。选择同一测试的两条记录，逐项查看哪些变好了、哪些变差了，并复制为 **A vs B** Markdown 表格。**导入**别人分享的 JSON，把自己的设备与之比较。 |
 | **System** | 影响输入的 Windows 设置 — 指针加速和速度、电源计划、USB 选择性暂停、电池、游戏模式、GPU 调度、内存完整性、计时器、刷新率 — 并说明在哪里修改。仅查看。**Copy diagnostics** 会把这些连同每个设备的 USB 连接一起复制 — 只有名称，没有序列号。 |
 | **Devices** | 所有鼠标、键盘和手柄的名称、VID:PID、连接方式和实时报告频率，以及 **USB map**：控制器 → 集线器 → 设备。 |
 
@@ -66,7 +66,7 @@ certutil -hashfile InputProbe-vX.Y.Z-win-x64.zip SHA256
 - **不联网。** 没有任何网络代码，也没有遥测。
 - **没有第三方依赖。** 只使用 .NET 和 Windows API；没有任何 NuGet 包。
 - **只在测试期间、且只在 InputProbe 窗口处于前台时记录键盘** — 在其他程序中的输入永远不会被记录。
-- **只写入** `%AppData%\InputProbe\settings.json`（语言、主题、History 和说明的开关、按鼠标型号（VID:PID）记住的 True DPI — 不含名称和序列号）、`%AppData%\InputProbe\history` 中的测试记录（可在 History 页面关闭）以及您自己保存的文件。时间以 UTC 存储。
+- **只写入** `%AppData%\InputProbe\settings.json`（语言、主题、History 和说明的开关、按鼠标型号（VID:PID）记住的 True DPI — 不含名称和序列号）、`%AppData%\InputProbe\history` 中的测试记录（可在 History 页面关闭）以及您自己保存的文件。**便携模式：** 在 `InputProbe.exe` 旁边放一个名为 `portable` 的文件，两者都会保存在程序旁边的 `InputProbe-data` 文件夹中，删除该文件夹后电脑上不留任何痕迹。时间以 UTC 存储。
 - **诚实的边界。** Delivery score 与频率无关：稳定的 1000 Hz 和稳定的 8000 Hz 都能得 10 分，频率单独显示。慢速移动造成的停顿不算错误。数据太少时，结果会被标记为不可靠，而不是显示一个绿色数字。
 
 ## 工作原理

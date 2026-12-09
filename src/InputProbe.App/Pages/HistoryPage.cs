@@ -13,7 +13,7 @@ namespace InputProbe.App.Pages;
 public sealed class HistoryPage : PageBase
 {
     private readonly CheckBox _enabled = new() { AutoSize = true, Font = UiKit.Base, Margin = new Padding(3, 6, 12, 3) };
-    private readonly Button _compare, _report, _delete, _clear, _folder;
+    private readonly Button _compare, _report, _import, _delete, _clear, _folder;
     private readonly HelpPanel _help = new("help.history.sum", "help.history.body");
     private readonly Label _status = UiKit.Text("", UiKit.Medium);
     private readonly ListView _runs = UiKit.Table(("hist.col.when", 140), ("hist.col.test", 150), ("hist.col.device", 300), ("hist.col.result", 260));
@@ -27,6 +27,7 @@ public sealed class HistoryPage : PageBase
     {
         _compare = UiKit.Primary("", (_, _) => ShowSelection());
         _report = UiKit.Button("", (_, _) => Report());
+        _import = UiKit.Button("", (_, _) => Import());
         _delete = UiKit.Button("", (_, _) => DeleteSelected());
         _clear = UiKit.Button("", (_, _) => ClearAll());
         _folder = UiKit.Button("", (_, _) => OpenFolder());
@@ -40,7 +41,7 @@ public sealed class HistoryPage : PageBase
         _table.Height = 300;
 
         Stack(
-            Card(UiKit.Row(_enabled), UiKit.Row(_compare, _report, _delete, _clear, _folder), _help),
+            Card(UiKit.Row(_enabled), UiKit.Row(_compare, _report, _import, _delete, _clear, _folder), _help),
             Card(UiKit.Row(_status), _runs),
             Card(UiKit.Row(_summary), _table, UiKit.Row(_histCaption), _hist));
         _hist.Visible = _histCaption.Visible = false;
@@ -58,6 +59,7 @@ public sealed class HistoryPage : PageBase
         _enabled.Text = L.T("hist.enabled");
         _compare.Text = L.T("hist.compare");
         _report.Text = L.T("ui.report");
+        _import.Text = L.T("hist.import");
         _delete.Text = L.T("hist.delete");
         _clear.Text = L.T("hist.clear");
         _folder.Text = L.T("hist.folder");
@@ -77,8 +79,9 @@ public sealed class HistoryPage : PageBase
             var item = new ListViewItem(new[]
             {
                 r.AtUtc.ToLocalTime().ToString("g", L.Culture), MarkdownReport.TestName(r.Test),
-                string.IsNullOrEmpty(r.VidPid) ? r.Device : $"{r.Device} [{r.VidPid}]", Headline(r),
+                (string.IsNullOrEmpty(r.VidPid) ? r.Device : $"{r.Device} [{r.VidPid}]") + (r.Imported ? "  · " + L.T("hist.imported") : ""), Headline(r),
             }) { Tag = r };
+            if (r.Imported) item.ForeColor = UiKit.Accent;
             _runs.Items.Add(item);
         }
         _runs.EndUpdate();
@@ -88,7 +91,8 @@ public sealed class HistoryPage : PageBase
 
     private void UpdateStatus()
     {
-        _status.Text = !AppServices.HistoryEnabled ? L.T("hist.off") : _all.Count == 0 ? L.T("hist.empty") : L.T("hist.pick");
+        _status.Text = (!AppServices.HistoryEnabled ? L.T("hist.off") : _all.Count == 0 ? L.T("hist.empty") : L.T("hist.pick"))
+            + (InputProbe.Core.DataFolder.IsPortable ? "  " + L.T("hist.portable") : "");
         _status.ForeColor = AppServices.HistoryEnabled ? UiKit.Muted : UiKit.Warn;
     }
 
@@ -178,6 +182,32 @@ public sealed class HistoryPage : PageBase
         if (MessageBox.Show(this, L.F("hist.clear.confirm", _all.Count), "InputProbe", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
         S.History.Clear();
         Reload();
+    }
+
+    /// <summary>Adds a result someone saved with the Save button, to compare one's own runs with it.</summary>
+    private void Import()
+    {
+        using var dlg = new OpenFileDialog { Filter = "InputProbe JSON (*.json)|*.json", Multiselect = true };
+        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+        int ok = 0;
+        var errors = new List<string>();
+        foreach (var file in dlg.FileNames)
+        {
+            try
+            {
+                if (new FileInfo(file).Length > ResultImporter.MaxBytes) throw new InvalidDataException(L.T("hist.import.big"));
+                var (header, result) = ResultImporter.Read(File.ReadAllText(file));
+                S.History.Add(header, result, imported: true);
+                ok++;
+            }
+            catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+            {
+                errors.Add($"{Path.GetFileName(file)}: {ex.Message}");
+            }
+        }
+        if (ok > 0) S.NotifyHistoryChanged();
+        _status.Text = L.F("hist.import.done", ok) + (errors.Count > 0 ? "  " + string.Join("; ", errors) : "");
+        _status.ForeColor = errors.Count > 0 ? UiKit.Warn : UiKit.Good;
     }
 
     private void OpenFolder()

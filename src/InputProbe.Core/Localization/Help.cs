@@ -38,6 +38,8 @@ public static partial class L
 • Batched — отчёты, которые Windows отдала программе одной пачкой. Это признак задержки в системе (загрузка CPU, драйверы), а не в мыши.
 • Longest gap — самый длинный интервал (пропуск или Delayed) и на какой секунде прогона он был (его видно на графике).
 • Stalls — интервалы длиннее 8 периодов (не меньше 4 мс): курсор в этот момент замирает, даже если отчёты потом пришли пачкой. Входят в оценку.
+• PC pauses — пока идёт замер, программа следит, не замирает ли сам ПК (поток, который должен просыпаться каждую миллисекунду). Если пропуски совпали с такими паузами, виноват ПК — фоновые программы, драйверы, энергосбережение, а не мышь; если ПК работал ровно, причина в мыши, приёмнике или USB.
+• Повторы — «3 подряд» записывают втрое дольше и делят запись на три части. Видны оценки всех трёх и разброс; показывается средняя часть. Разброс больше 0,5 — что-то мешает непостоянно.
 
 ## График
 Каждая точка — один интервал. Зелёные — вовремя, красные — пропуски, оранжевые — Delayed, серые — паузы от медленного движения, синие — пачки. Пунктир — номинальный период. Ровная зелёная полоса у пунктира — идеальный результат.
@@ -82,6 +84,8 @@ public static partial class L
 • Batched — reports Windows handed over together. A sign of delay in the system (CPU load, drivers), not in the mouse.
 • Longest gap — the longest interval (a gap or a delayed report) and the second of the run it happened at (visible on the chart).
 • Stalls — intervals longer than 8 periods (at least 4 ms): the cursor freezes for that moment even if the reports then arrive in a batch. Scored.
+• PC pauses — during the run the program watches whether the PC itself freezes (a thread that should wake every millisecond). If gaps fall into such pauses, the PC is to blame — background programs, drivers, power saving — not the mouse; if the PC ran steadily, the cause is the mouse, its receiver or USB.
+• Repeats — "3 in a row" records three times as long and cuts the recording into three parts. You see all three scores and the spread; the middle part is shown. A spread above 0.5 means something interferes now and then.
 
 ## Chart
 Each dot is one interval. Green — on time, red — gaps, orange — delayed, grey — slow-movement pauses, blue — batches. The dashed line is the nominal period. A flat green band on the dashed line is a perfect result.

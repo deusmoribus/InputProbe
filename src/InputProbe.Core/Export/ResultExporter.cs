@@ -29,8 +29,10 @@ public static class ResultExporter
             body = new
             {
                 d.Status, d.StatusKey, d.Reports, d.DurationS, d.AverageHz, d.NominalHz, d.NominalFromUser, d.NominalStandard,
-                d.PeriodUs, d.MedianUs, d.IqrUs, d.P01Us, d.P99Us, d.P999Us, d.MaxUs, d.BatchedPct, d.Gaps, d.SlowGaps,
+                d.PeriodUs, d.MedianUs, d.IqrUs, d.P01Us, d.P99Us, d.P999Us, d.MaxUs, d.BatchedPct, d.Gaps, d.Delayed, d.SlowGaps,
                 d.MissedSlots, d.DeliveredPct, d.SlowSharePct, d.LongestGapUs, d.LongestGapAtS, d.Score, d.Notes,
+                d.Histogram, // 61 numbers: lets an imported run be compared as a histogram too
+                d.HostChecked, d.HostStalls, d.HostLongestStallMs, d.HostGapsChecked, d.HostGapsInStalls, d.RepeatScores,
             };
         }
         return JsonSerializer.Serialize(new { schema = SchemaVersion, header, result = body }, Options);

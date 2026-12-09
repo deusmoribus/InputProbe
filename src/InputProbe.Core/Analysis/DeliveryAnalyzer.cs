@@ -44,6 +44,17 @@ public sealed class DeliveryResult
     /// reports left out. Small enough to keep in History, so two saved runs can be compared as histograms.</summary>
     public int[] Histogram { get; init; } = Array.Empty<int>();
 
+    /// <summary>Scores of every part when the run was repeated (DeliveryRepeat), else empty.</summary>
+    public double[] RepeatScores { get; set; } = Array.Empty<double>();
+
+    // PC pauses during the run (HostProbe), filled in by HostLoad.Apply when the probe ran.
+    public bool HostChecked { get; set; }
+    public int HostStalls { get; set; }
+    public double HostLongestStallMs { get; set; }
+    /// <summary>Gaps and delayed reports, and how many of them fell into a PC pause.</summary>
+    public int HostGapsChecked { get; set; }
+    public int HostGapsInStalls { get; set; }
+
     /// <summary>For charts: time since start (s), interval (µs), class. Batched reports have interval 0.</summary>
     public double[] TimeS { get; init; } = Array.Empty<double>();
     public double[] IntervalUs { get; init; } = Array.Empty<double>();

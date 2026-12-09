@@ -16,6 +16,8 @@ public sealed class RunRecord
     public string Version { get; init; } = "";
     public List<Metric> Metrics { get; init; } = new();
     public JsonElement? Result { get; init; }
+    /// <summary>Read from a file someone saved (History → Import), not measured on this PC.</summary>
+    public bool Imported { get; init; }
 
     public Metric? Get(string name) => Metrics.FirstOrDefault(m => m.Name == name);
 
@@ -49,13 +51,15 @@ public sealed class HistoryStore
     public HistoryStore(string folder) => Folder = folder;
 
     public static string DefaultFolder =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "InputProbe", "history");
+        Path.Combine(DataFolder.Root, "history");
 
-    public RunRecord Add(ExportHeader header, object result)
+    /// <param name="imported">A result read from a file: it keeps the time it was measured and is marked as imported.</param>
+    public RunRecord Add(ExportHeader header, object result, bool imported = false)
     {
         var json = JsonSerializer.SerializeToElement(result, result.GetType(), Options);
         var rec = new RunRecord
         {
+            AtUtc = imported ? header.At.ToUniversalTime() : DateTimeOffset.UtcNow, Imported = imported,
             Test = header.Test, Device = header.Device, VidPid = header.VidPid, Connection = header.Connection,
             Version = header.Version, Metrics = Summary.For(result), Result = StripSeries(json),
         };

@@ -105,7 +105,7 @@ public sealed class AppServices : IDisposable
         Environment.OSVersion.VersionString);
 
     // ---------- settings: the only file InputProbe writes on its own ----------
-    private static string SettingsPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "InputProbe", "settings.json");
+    private static string SettingsPath => Path.Combine(InputProbe.Core.DataFolder.Root, "settings.json"); // %AppData%\InputProbe, or next to the exe in portable mode
 
     private sealed record Settings(string Lang, bool? History = null, string? Theme = null, bool? Guides = null, Dictionary<string, int>? Dpi = null);
 

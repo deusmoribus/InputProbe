@@ -28,6 +28,18 @@ if (args.Length > 1 && args[0] == "dump-en")
     return 0;
 }
 
+// "host-probe N": runs the PC pause probe for N seconds and prints what it saw (manual check of the threshold).
+if (args.Length > 0 && args[0] == "host-probe")
+{
+    int secs = args.Length > 1 ? int.Parse(args[1]) : 5;
+    using var probe = new InputProbe.Core.Capture.HostProbe();
+    Thread.Sleep(secs * 1000);
+    var st = probe.Stalls();
+    double Ms(InputProbe.Core.Capture.HostStall s) => (s.End - s.Start) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+    Console.WriteLine($"available {probe.Available}, wakes {probe.Wakes} in {secs} s, stalls >2 ms late: {st.Count}, >2 ms: {st.Count(s => Ms(s) >= 2)}, longest {(st.Count > 0 ? st.Max(Ms) : 0):0.00} ms");
+    return 0;
+}
+
 // "delivery-csv FILE": re-analyzes the CSV exported from a Delivery run (time_s, class) with the current analyzer.
 if (args.Length > 1 && args[0] == "delivery-csv")
 {
@@ -878,6 +890,103 @@ public static class Tests
         Assert.True(!random.Notes.Any(n => n.Key == "track.jitter"), $"random drift is about half: {random.CrossFlipPct:0}%");
         var drift = SensorAnalyzer.MeasureTracking(Swipes(i => (10, i % 3 == 0 ? (i < 150 ? 1 : -1) : 0), i => (10, i % 3 == 0 ? 1 : 0)), F, 0);
         Assert.True(drift.CrossFlipPct < 20 && !drift.Notes.Any(n => n.Key == "track.jitter"), $"a hand drifts one way: {drift.CrossFlipPct:0}%");
+    }
+
+    // ---------- v0.6 ----------
+    public static void Portable_OnlyWithTheMarkerFile()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "inputprobe-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            Assert.True(!InputProbe.Core.DataFolder.Resolve(dir).StartsWith(dir), "no marker: %AppData%");
+            File.WriteAllText(Path.Combine(dir, "portable.txt"), "");
+            Assert.True(InputProbe.Core.DataFolder.Resolve(dir) == Path.Combine(dir, "InputProbe-data"), "portable.txt: next to the exe");
+            File.Delete(Path.Combine(dir, "portable.txt"));
+            File.WriteAllText(Path.Combine(dir, "portable-not.txt"), "");
+            Assert.True(!InputProbe.Core.DataFolder.Resolve(dir).StartsWith(dir), "a similar name is not the marker");
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    // Every result the program saves can be read back by Import, and the summary is the same.
+    public static void Import_ReadsEverySavedResult()
+    {
+        var h = new ExportHeader("InputProbe", "0.6.0", "", DateTimeOffset.Parse("2026-12-01T10:00:00Z"), "Test device", "1234:5678", "Usb", "Windows");
+        var samples = new (string Test, object Result)[]
+        {
+            ("mouse-delivery", DeliveryAnalyzer.Analyze(Steady(1000, 4), F)),
+            ("sensor-tracking", SensorAnalyzer.MeasureTracking(Swipes(i => (10, 0), i => (-10, 1)), F, 1600)),
+            ("mouse-clicks", SwitchAnalyzer.Analyze(new List<SwitchEvent> { new(0, 0, true), new(Us(80_000), 0, false) }, F)),
+            ("controller-range", GamepadAnalyzer.Range(new List<InputProbe.Core.Capture.PadState> { new() { LeftTrigger = 200 } })),
+            ("mouse-wakeup", WakeAnalyzer.Analyze(Enumerable.Range(0, 600).Select(i => new TimedReport(Us(i * 1000.0), false)).ToList(), F, 10)),
+        };
+        foreach (var (test, result) in samples)
+        {
+            string json = ResultExporter.ToJson(h with { Test = test }, result);
+            var (header, back) = ResultImporter.Read(json);
+            Assert.True(header.Test == test && header.At == h.At && back.GetType() == result.GetType(), test + ": type and header");
+            var a = InputProbe.Core.History.Summary.For(result).Select(m => $"{m.Name}={m.Value:0.###}");
+            var b = InputProbe.Core.History.Summary.For(back).Select(m => $"{m.Name}={m.Value:0.###}");
+            Assert.True(a.SequenceEqual(b), test + ": same summary after import");
+        }
+        var d = (DeliveryResult)ResultImporter.Read(ResultExporter.ToJson(h with { Test = "mouse-delivery" }, samples[0].Result)).Result;
+        Assert.True(d.Histogram.Length == 61, "the histogram travels with the file");
+        foreach (var bad in new[] { "not json", "{}", "{\"schema\":\"other\"}", "{\"schema\":\"inputprobe-1\",\"header\":{\"Test\":\"nope\"},\"result\":{}}" })
+            Assert.Throws<InvalidDataException>(() => ResultImporter.Read(bad), "rejects: " + bad);
+    }
+
+    public static void Import_KeepsTimeAndIsMarked()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "inputprobe-test-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new InputProbe.Core.History.HistoryStore(dir);
+            var h = new ExportHeader("InputProbe", "0.6.0", "mouse-delivery", DateTimeOffset.Parse("2026-11-30T08:00:00Z"), "Other mouse", "", "", "");
+            var rec = store.Add(h, DeliveryAnalyzer.Analyze(Steady(1000, 4), F), imported: true);
+            var back = new InputProbe.Core.History.HistoryStore(dir).List().Single();
+            Assert.True(back.Imported && back.AtUtc == h.At && back.Id == rec.Id, "imported run keeps its time and the mark");
+        }
+        finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+    }
+
+    // Gaps that fall into a PC pause are put down to the PC; gaps while it ran on time, to the mouse.
+    public static void HostLoad_MatchesGapsWithPcPauses()
+    {
+        var t = new List<double> { 0 };
+        for (int i = 1; i < 4000; i++) t.Add(t[^1] + (i == 1000 || i == 3000 ? 3000 : 1000));
+        var reports = t.Select(us => new TimedReport(Us(us), false, 10)).ToList();
+        var d = DeliveryAnalyzer.Analyze(reports, F);
+        Assert.True(d.Gaps == 2, "two gaps " + d.Gaps);
+        long first = reports[0].Ticks;
+        long gapEnd = Us(t[1000]);
+        var stalls = new List<InputProbe.Core.Capture.HostStall> { new(gapEnd - Us(2500), gapEnd - Us(100)) };
+        HostLoad.Apply(d, first, stalls, F);
+        Assert.True(d.HostChecked && d.HostGapsChecked == 2 && d.HostGapsInStalls == 1, $"1 of 2 in a pause: {d.HostGapsInStalls}/{d.HostGapsChecked}");
+        Assert.True(d.Notes.Any(n => n.Key == "host.blame") && d.Notes.Any(n => n.Key == "host.stalls"), "half in pauses: blamed on the PC, pause noted");
+        var clean = DeliveryAnalyzer.Analyze(reports, F);
+        HostLoad.Apply(clean, first, new List<InputProbe.Core.Capture.HostStall>(), F);
+        Assert.True(clean.Notes.Any(n => n.Key == "host.clean") && clean.HostGapsInStalls == 0, "no pauses: the mouse side");
+    }
+
+    public static void HostProbe_Runs()
+    {
+        using var probe = new InputProbe.Core.Capture.HostProbe();
+        Thread.Sleep(300);
+        Assert.True(!probe.Available || probe.Wakes > 50, $"wakes {probe.Wakes}");
+    }
+
+    public static void DeliveryRepeat_ShowsTheMedianPartAndSpread()
+    {
+        // Three 4 s stretches: clean, a few gaps, many gaps.
+        var t = new List<double> { 0 };
+        for (int i = 1; i < 12000; i++) t.Add(t[^1] + (i > 4000 && i % 400 == 0 ? 2000 : i > 8000 && i % 50 == 0 ? 2000 : 1000));
+        var rep = DeliveryRepeat.Analyze(t.Select(us => new TimedReport(Us(us), false, 10)).ToList(), F, 3);
+        Assert.True(rep is { } r && r.Result.RepeatScores.Length == 3, "three parts");
+        var s = rep!.Value.Result.RepeatScores;
+        Assert.True(rep.Value.Result.Score == s.OrderBy(x => x).ElementAt(1), "the median part is shown");
+        Assert.True(rep.Value.Result.Notes[0].Key == "delivery.repeat.varies", "spread " + (s.Max() - s.Min()));
+        Assert.True(DeliveryRepeat.Analyze(Steady(1000, 3), F, 3) == null, "1 s parts are too short: no repeat");
     }
 
     // Note keys built from a prefix must exist in every language.

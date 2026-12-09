@@ -110,6 +110,7 @@ public static partial class L
 5. Для уверенности повторите пару раз: один прогон — подсказка, а не доказательство.
 6. Report копирует Markdown: для одного замера — его числа и выводы, для двух замеров одного теста — таблицу сравнения A и B. Время в отчёте — в UTC.
 7. Для двух замеров Delivery (с версии 0.5) под таблицей появятся обе гистограммы интервалов: A — контуром, B — заливкой.
+8. «Импорт…» добавляет JSON, который кто-то сохранил кнопкой «Сохранить», — например, замер такой же мыши из Discussions, — и его можно сравнить со своими, как обычный. Импортированные замеры помечены.
 
 ## Что значат колонки сравнения
 • A (раньше) / B (позже) — значения из более раннего и более позднего замера.
@@ -118,6 +119,7 @@ public static partial class L
 
 ## Где хранится
 Каждый замер — отдельный JSON-файл в %AppData%\InputProbe\history на этом ПК. Никуда не отправляется. Кнопка «Открыть папку» показывает их, «Удалить» и «Очистить всё» стирают безвозвратно. Время хранится в UTC, а показывается по вашим часам.
+Портативный режим: положите рядом с InputProbe.exe файл с именем portable (можно portable.txt) — настройки и история будут в папке InputProbe-data рядом с программой, и на ПК не останется следов.
 """,
 """
 ## How to use it
@@ -128,6 +130,7 @@ public static partial class L
 5. Repeat a couple of times to be sure: one run is a hint, not proof.
 6. Report copies Markdown: for one run its numbers and findings, for two runs of one test an A vs B comparison table. Times in the report are UTC.
 7. For two Delivery runs (made with 0.5 or later) both interval histograms appear under the table: A as an outline, B filled.
+8. "Import…" adds a JSON someone saved with the Save button — say, a run of the same mouse from Discussions — to compare with your own like any other. Imported runs are marked.
 
 ## What the comparison columns mean
 • A (earlier) / B (later) — values from the earlier and the later run.
@@ -136,6 +139,7 @@ public static partial class L
 
 ## Where it is stored
 Each run is a JSON file in %AppData%\InputProbe\history on this PC. Nothing is sent anywhere. "Open folder" shows them; "Delete" and "Clear all" remove them for good. Times are stored in UTC and shown on your clock.
+Portable mode: put a file named portable (portable.txt is fine) next to InputProbe.exe and settings and history go to the InputProbe-data folder next to the program, leaving nothing on the PC.
 """),
 
         ["help.system.sum"] = (

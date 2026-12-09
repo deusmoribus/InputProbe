@@ -10,7 +10,9 @@ namespace InputProbe.App.Pages;
 /// <summary>Mouse Delivery: how evenly a moving mouse's reports reach Windows.</summary>
 public sealed class DeliveryPage : PageBase
 {
-    private readonly ComboBox _device = UiKit.Combo(330), _duration = UiKit.Combo(110), _target = UiKit.Combo(110);
+    private readonly ComboBox _device = UiKit.Combo(330), _duration = UiKit.Combo(110), _target = UiKit.Combo(110), _repeat = UiKit.Combo(210);
+    private readonly Label _lRepeat = UiKit.Text();
+    private int _recParts = 1;
     private readonly Label _lDevice = UiKit.Text(), _lDuration = UiKit.Text(), _lTarget = UiKit.Text();
     private readonly Button _start, _save, _report;
     private readonly Label _live = UiKit.Text("", UiKit.Bold, UiKit.Accent);
@@ -32,6 +34,7 @@ public sealed class DeliveryPage : PageBase
     private readonly Dictionary<IntPtr, MotionStartDetector> _starters = new();
     private DeliveryResult? _result;
     private DeviceInfo? _resultDevice;
+    private HostProbe? _probe; // watches the PC itself while a run records
 
     // ---------- Wake-up: rest, then a sharp move; how the reports resume ----------
     private enum WakeState { Off, Quiet, Armed, Recording }
@@ -68,7 +71,7 @@ public sealed class DeliveryPage : PageBase
         result.Controls.Add(_tiles, 1, 0);
 
         Stack(
-            Card(UiKit.Row(_lDevice, _device, _lDuration, _duration, _lTarget, _target), UiKit.Row(_start, _save, _report, _live), _howto),
+            Card(UiKit.Row(_lDevice, _device, _lDuration, _duration, _lTarget, _target), UiKit.Row(_lRepeat, _repeat), UiKit.Row(_start, _save, _report, _live), _howto),
             Card(UiKit.Row(_status), result, _notes),
             Card(UiKit.Row(_chartCaption), _chart, UiKit.Row(_histCaption), _hist),
             Card(UiKit.Row(_lWake), UiKit.Row(_lWakeIdle, _wakeIdle, _wakeStart, _wakeSave, _wakeReport), UiKit.Row(_wakeStatus), _wakeTiles, _wakeNotes));
@@ -84,6 +87,12 @@ public sealed class DeliveryPage : PageBase
         _lDevice.Text = L.T("ui.device");
         _lDuration.Text = L.T("ui.duration");
         _lTarget.Text = L.T("dl.target");
+        _lRepeat.Text = L.T("dl.repeat");
+        int keepRepeat = Math.Max(0, _repeat.SelectedIndex);
+        _repeat.Items.Clear();
+        _repeat.Items.Add(new Choice(L.T("dl.repeat.1"), 1));
+        _repeat.Items.Add(new Choice(L.T("dl.repeat.3"), 3));
+        _repeat.SelectedIndex = keepRepeat;
         _save.Text = L.T("ui.save");
         _report.Text = L.T("ui.report");
         _howto.ApplyLanguage();
@@ -116,6 +125,7 @@ public sealed class DeliveryPage : PageBase
         _wakeReport.Enabled = _wakeSave.Enabled = _wake == WakeState.Off && _wakeResult != null;
         _duration.Enabled = _target.Enabled = _state == RecState.Idle;
         _device.Enabled = _state == RecState.Idle && _wake == WakeState.Off; // Wake-up uses the selected mouse too
+        _repeat.Enabled = _state == RecState.Idle;
         _save.Enabled = _state == RecState.Idle && _result != null && _result.Status != DeliveryStatus.Invalid;
         if (_preview) _save.Enabled = false;
         _report.Enabled = _save.Enabled;
@@ -127,10 +137,14 @@ public sealed class DeliveryPage : PageBase
         if (_state != RecState.Idle) { Finish(); return; }
         _rec.Clear();
         MarkCaptureStart();
+        _probe?.Dispose();
+        _probe = new HostProbe();
         _starters.Clear();
         _preview = false;
         _recDevice = Selected<IntPtr>(_device);
-        _recSeconds = Selected<int>(_duration);
+        // Repeats: one recording three times as long, cut into three parts afterwards (DeliveryRepeat).
+        _recParts = Selected<int>(_repeat) is int parts && parts > 1 ? parts : 1;
+        _recSeconds = Selected<int>(_duration) * _recParts;
         _state = RecState.Waiting;
         _status.Text = L.T("ui.waiting.move");
         _status.ForeColor = UiKit.Accent;
@@ -177,6 +191,7 @@ public sealed class DeliveryPage : PageBase
     public override void OnHidden()
     {
         if (_state != RecState.Idle) { _state = RecState.Idle; _rec.Clear(); _status.Text = L.T("ui.tab.left"); UpdateButtons(); }
+        _probe?.Dispose(); _probe = null;
         if (_wake != WakeState.Off) { _wake = WakeState.Off; _wakeStatus.Text = L.T("ui.tab.left"); UpdateButtons(); }
     }
 
@@ -271,10 +286,26 @@ public sealed class DeliveryPage : PageBase
     {
         var was = _state;
         _state = RecState.Idle;
+        var probe = _probe;
+        _probe = null;
+        probe?.Dispose();
         if (was == RecState.Waiting || _rec.Count == 0) { _status.Text = L.T("ui.nothing"); UpdateButtons(); return; }
         var reports = _rec.Select(e => new TimedReport(e.Ticks, e.Batched, Math.Abs(e.Dx) + Math.Abs(e.Dy))).ToList();
-        _result = DeliveryAnalyzer.Analyze(reports, S.Freq, Selected<int>(_target), motionAware: true);
+        long first = reports.Min(r => r.Ticks), last = reports.Max(r => r.Ticks);
+        var repeated = _recParts > 1 ? DeliveryRepeat.Analyze(reports, S.Freq, _recParts, Selected<int>(_target)) : null;
+        if (repeated is { } rep)
+        {
+            // The part with the median score is shown; the PC pauses are matched against that part.
+            _result = rep.Result;
+            first = rep.FirstTicks;
+            last = first + (long)(_result.DurationS * S.Freq);
+        }
+        else _result = DeliveryAnalyzer.Analyze(reports, S.Freq, Selected<int>(_target), motionAware: true);
         AddCaptureNotes(_result.Notes);
+        if (probe is { Available: true } && _result.Status != DeliveryStatus.Invalid)
+        {
+            HostLoad.Apply(_result, first, probe.Stalls().Where(s => s.End >= first && s.Start <= last).ToList(), S.Freq);
+        }
         _resultDevice = S.Find(_recDevice);
         AddHubNote(_result, _resultDevice);
         _status.Text = L.T("ui.done") + "  " + S.NameOf(_recDevice);
