@@ -27,3 +27,11 @@ jobs:
 
       - name: Test
         run: dotnet tests/InputProbe.Tests/bin/Release/net10.0-windows/InputProbe.Tests.dll
+
+      - name: Self-test the app
+        shell: pwsh
+        run: |
+          # Opens every page in every language and theme, then exits 0 or 1 (MainForm.RunSelfTest).
+          $p = Start-Process src/InputProbe.App/bin/Release/net10.0-windows/InputProbe.exe -ArgumentList '--selftest selftest.txt' -PassThru -Wait
+          Get-Content selftest.txt -Tail 2
+          if ($p.ExitCode -ne 0) { Get-Content selftest.txt; throw "the app: self-test failed with exit code $($p.ExitCode)" }

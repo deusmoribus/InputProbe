@@ -46,6 +46,22 @@ jobs:
           Get-ChildItem src -Directory -Recurse -Filter obj | Remove-Item -Recurse -Force
           dotnet publish src/InputProbe.App @common --self-contained false -o out/compact
 
+      - name: Self-test the self-contained build
+        shell: pwsh
+        run: |
+          # Opens every page in every language and theme, then exits 0 or 1 (MainForm.RunSelfTest).
+          $p = Start-Process out/full/InputProbe.exe -ArgumentList '--selftest selftest-full.txt' -PassThru -Wait
+          Get-Content selftest-full.txt -Tail 2
+          if ($p.ExitCode -ne 0) { Get-Content selftest-full.txt; throw "the self-contained build: self-test failed with exit code $($p.ExitCode)" }
+
+      - name: Self-test the small build
+        shell: pwsh
+        run: |
+          # Opens every page in every language and theme, then exits 0 or 1 (MainForm.RunSelfTest).
+          $p = Start-Process out/compact/InputProbe.exe -ArgumentList '--selftest selftest-compact.txt' -PassThru -Wait
+          Get-Content selftest-compact.txt -Tail 2
+          if ($p.ExitCode -ne 0) { Get-Content selftest-compact.txt; throw "the small build: self-test failed with exit code $($p.ExitCode)" }
+
       - name: Package
         shell: pwsh
         run: |

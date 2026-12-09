@@ -103,9 +103,53 @@ public sealed class MainForm : Form
         HandleCreated += (_, _) => Theme.Apply(this);
         Shown += (_, _) =>
         {
-            if (_s.Capture.StartupError != null)
+            if (_s.Capture.StartupError != null && !SelfTesting)
                 MessageBox.Show(this, L.F("app.capture.error", _s.Capture.StartupError), "InputProbe", MessageBoxButtons.OK, MessageBoxIcon.Error);
         };
+    }
+
+    /// <summary>Set by --selftest: no message boxes, nothing that waits for a person.</summary>
+    public static bool SelfTesting { get; set; }
+
+    /// <summary>
+    /// --selftest: every page in every language and theme, with the preview result, laid out and painted into a
+    /// bitmap and ticked a few times. Changes language and theme in memory only and restores them; writes nothing.
+    /// Throws on the first failure. Used by CI on the built and the published program.
+    /// </summary>
+    public string RunSelfTest()
+    {
+        var log = new System.Text.StringBuilder();
+        var startLang = L.Current;
+        var startTheme = Theme.Mode;
+        using var bmp = new Bitmap(Math.Max(200, ClientSize.Width), Math.Max(200, ClientSize.Height));
+        try
+        {
+            foreach (var theme in new[] { ThemeMode.Light, ThemeMode.Dark })
+            {
+                Theme.Set(theme);
+                foreach (var lang in new[] { Lang.En, Lang.Ru, Lang.Zh })
+                {
+                    L.Set(lang);
+                    ShowPreview();
+                    foreach (var page in _pages)
+                    {
+                        Activate(page);
+                        page.PerformLayout();
+                        for (int i = 0; i < 3; i++) Pump();
+                        DrawToBitmap(bmp, new Rectangle(Point.Empty, bmp.Size));
+                        log.AppendLine($"ok  {theme,-5} {lang} {page.TitleKey}");
+                    }
+                }
+            }
+        }
+        finally
+        {
+            Theme.Set(startTheme);
+            L.Set(startLang);
+            Activate(_pages[0]);
+        }
+        log.AppendLine($"InputProbe {AppServices.Version}: {_pages.Count} pages x 2 themes x 3 languages passed");
+        return log.ToString();
     }
 
     /// <summary>Developer preview: synthetic results on the pages that support it (see DeliveryPage.ShowPreview).</summary>
