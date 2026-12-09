@@ -1,5 +1,6 @@
 using System.Drawing.Drawing2D;
 using InputProbe.Core.Analysis;
+using InputProbe.Core.Localization;
 
 namespace InputProbe.App.Ui;
 
@@ -18,11 +19,58 @@ public sealed class KeyMatrixView : Control
     private IReadOnlyCollection<int> _down = Array.Empty<int>();
     private readonly Dictionary<int, SwitchStats> _stats = new();
 
+    private readonly ToolTip _tip = new() { InitialDelay = 150, ReshowDelay = 50, AutoPopDelay = 15000 };
+    private Key? _hover;
+
     public KeyMatrixView()
     {
         SetStyle(ControlStyles.ResizeRedraw | ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint, true);
         Dock = DockStyle.Top;
         Height = 230;
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) _tip.Dispose();
+        base.Dispose(disposing);
+    }
+
+    private (float Size, float Ox, float Oy) Geometry()
+    {
+        float size = Math.Min((Width - 8) / Cols, (Height - 8) / Rows);
+        return (size, (Width - Cols * size) / 2, 4);
+    }
+
+    private static RectangleF RectOf(Key k, (float Size, float Ox, float Oy) g) =>
+        new(g.Ox + k.X * g.Size + 1.5f, g.Oy + k.Y * g.Size + 1.5f, k.W * g.Size - 3, g.Size - 3);
+
+    private SwitchStats? StatsOf(Key k)
+    {
+        if (_stats.TryGetValue(k.Id, out var st)) return st;
+        return k.AltId >= 0 && _stats.TryGetValue(k.AltId, out st) ? st : null;
+    }
+
+    /// <summary>Hovering a key shows its numbers from this test, so no one has to look it up in the table.</summary>
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        var geo = Geometry();
+        var key = geo.Size < 8 ? null : Keys.FirstOrDefault(k => RectOf(k, geo).Contains(e.Location));
+        if (key == _hover) return;
+        _hover = key;
+        if (key == null) { _tip.Hide(this); return; }
+        string name = key.Label.Length > 0 ? key.Label : "Space";
+        var st = StatsOf(key);
+        string text = st is not { Presses: > 0 } ? L.F("km.tip.none", name)
+            : L.F("km.tip", name, st.Presses, UiKit.N(st.MedianHoldMs), UiKit.N(st.MinHoldMs), UiKit.N(st.MinReleaseToPressMs), st.Chatter, st.ShortPresses);
+        _tip.Show(text, this, e.X + 14, e.Y + 18);
+    }
+
+    protected override void OnMouseLeave(EventArgs e)
+    {
+        base.OnMouseLeave(e);
+        _hover = null;
+        _tip.Hide(this);
     }
 
     /// <summary>Keys held now, and the per-key results so far (null clears them).</summary>
@@ -40,17 +88,16 @@ public sealed class KeyMatrixView : Control
         var p = Theme.P;
         g.Clear(Parent?.BackColor ?? p.Back);
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        float size = Math.Min((Width - 8) / Cols, (Height - 8) / Rows);
+        var geo = Geometry();
+        float size = geo.Size;
         if (size < 8) return;
-        float ox = (Width - Cols * size) / 2, oy = 4;
         var fontSize = Math.Clamp(size * 0.28f, 6f, 10f);
         using var font = new Font(UiKit.Base.FontFamily, fontSize);
         foreach (var k in Keys)
         {
-            var rect = new RectangleF(ox + k.X * size + 1.5f, oy + k.Y * size + 1.5f, k.W * size - 3, size - 3);
+            var rect = RectOf(k, geo);
             bool held = _down.Contains(k.Id) || (k.AltId >= 0 && _down.Contains(k.AltId));
-            _stats.TryGetValue(k.Id, out var st);
-            if (st == null && k.AltId >= 0) _stats.TryGetValue(k.AltId, out st);
+            var st = StatsOf(k);
             Color fill = held ? p.Accent
                 : st is { Chatter: > 0 } ? p.Bad
                 : st is { ShortPresses: > 0 } ? p.Warn

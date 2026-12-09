@@ -18,6 +18,15 @@ public sealed class RunRecord
     public JsonElement? Result { get; init; }
 
     public Metric? Get(string name) => Metrics.FirstOrDefault(m => m.Name == name);
+
+    /// <summary>The interval histogram saved with a Delivery run (from 0.5 on), or null for older or other runs.</summary>
+    public int[]? Histogram()
+    {
+        if (Result is not { ValueKind: JsonValueKind.Object } r || !r.TryGetProperty("Histogram", out var h) || h.ValueKind != JsonValueKind.Array) return null;
+        var list = new List<int>();
+        foreach (var x in h.EnumerateArray()) { if (x.ValueKind != JsonValueKind.Number || !x.TryGetInt32(out int v)) return null; list.Add(v); }
+        return list.Count > 0 && list.Sum() > 0 ? list.ToArray() : null;
+    }
 }
 
 public sealed record CompareRow(string Name, string Unit, string Format, double A, double B, double Delta, int Verdict);

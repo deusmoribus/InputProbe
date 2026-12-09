@@ -47,6 +47,11 @@ public sealed class TrackingResult
     public int Glitches { get; init; }
     /// <summary>Long swipes with no movement at all across the swipe — what angle snapping does to a hand.</summary>
     public int AxisLockedStrokes { get; init; }
+    /// <summary>In straight swipes along an axis: how often the cross-axis motion flips direction from one moving
+    /// report to the next, %. A hand drifts to one side for a while (about half or fewer flips even when random);
+    /// a sensor that jitters flips almost every time. NaN when there were too few cross-axis counts to tell.</summary>
+    public double CrossFlipPct { get; init; } = double.NaN;
+    public int CrossSteps { get; init; }
     public List<Note> Notes { get; init; } = new();
 }
 
@@ -345,15 +350,44 @@ public static class SensorAnalyzer
         // Swipes where the cross axis never moved at all are therefore counted; two or more is reported.
         int locked = strokes.Count(s => IsAxisLocked(r, s));
         if (locked >= 2) notes.Add(Note.Of(NoteLevel.Warning, "track.snapping", locked, strokes.Count(s => s.PathCounts >= MinSnapCounts)));
+        var (flipPct, crossSteps) = CrossFlips(r, strokes);
+        if (crossSteps >= MinCrossSteps && flipPct >= JitterFlipPct) notes.Add(Note.Of(NoteLevel.Warning, "track.jitter", Math.Round(flipPct), crossSteps));
 
         return new TrackingResult
         {
             Strokes = strokes, MedianStraightnessPct = straight, PeakSpeedCountsS = peak,
             PeakSpeedMs = peak * toMs, Glitches = glitches, AxisLockedStrokes = locked, Notes = notes,
+            CrossFlipPct = crossSteps >= MinCrossSteps ? flipPct : double.NaN, CrossSteps = crossSteps,
         };
     }
 
     public const double MinSnapCounts = 2000;
+    public const int MinCrossSteps = 100;
+    public const double JitterFlipPct = 75;
+
+    /// <summary>Over straight swipes (within 15° of an axis, ≥1000 counts, straightness under 1.5 %): the share of
+    /// consecutive non-zero cross-axis reports whose sign differs, and how many such reports there were.</summary>
+    public static (double FlipPct, int Steps) CrossFlips(IReadOnlyList<MotionReport> r, IEnumerable<Stroke> strokes)
+    {
+        int steps = 0, pairs = 0, flips = 0;
+        foreach (var s in strokes)
+        {
+            if (s.NetCounts < 1000 || s.StraightnessPct >= 1.5) continue;
+            double angle = Math.Atan2(Math.Abs(s.NetY), Math.Abs(s.NetX)) * 180 / Math.PI; // 0 = along X, 90 = along Y
+            bool alongX = angle <= 15, alongY = angle >= 75;
+            if (!alongX && !alongY) continue;
+            int last = 0;
+            for (int i = s.Start; i <= s.End && i < r.Count; i++)
+            {
+                int c = Math.Sign(alongX ? r[i].Dy : r[i].Dx);
+                if (c == 0) continue;
+                steps++;
+                if (last != 0) { pairs++; if (c != last) flips++; }
+                last = c;
+            }
+        }
+        return (pairs == 0 ? 0 : 100.0 * flips / pairs, steps);
+    }
 
     /// <summary>A long swipe whose cross axis (the one it moved less along) reported motion in at most 1 % of its
     /// reports and ended within 2 counts of where it started.</summary>

@@ -265,25 +265,27 @@ public sealed class HistogramChart : Control
         Font = new Font("Segoe UI", 8.25f);
     }
 
+    private int[]? _compareA;
+
     public void SetData(DeliveryResult? d)
     {
+        _compareA = null;
         _counts = d == null ? new int[Bins + 1] : Count(d);
         Invalidate();
     }
 
-    /// <summary>Bins non-batched intervals by their length in periods; the last bin holds everything ≥ 3 T.</summary>
-    public static int[] Count(DeliveryResult d)
+    /// <summary>Two runs over each other: A (earlier) as an outline, B (later) filled. Heights are shares of each
+    /// run's intervals, so runs of different length compare fairly.</summary>
+    public void SetCompare(int[] a, int[] b)
     {
-        var c = new int[Bins + 1];
-        for (int i = 1; i < d.IntervalUs.Length; i++)
-        {
-            if (d.Classes[i] == IntervalClass.Batched) continue;
-            double r = d.IntervalUs[i] / d.PeriodUs;
-            int b = (int)Math.Floor(r / 0.05);
-            c[Math.Clamp(b, 0, Bins)]++;
-        }
-        return c;
+        _compareA = a.Length == Bins + 1 ? a : null;
+        _counts = b.Length == Bins + 1 ? b : new int[Bins + 1];
+        Invalidate();
     }
+
+    /// <summary>Bins non-batched intervals by their length in periods; the last bin holds everything ≥ 3 T.</summary>
+    public static int[] Count(DeliveryResult d) =>
+        d.Histogram.Length == Bins + 1 ? d.Histogram : DeliveryAnalyzer.HistogramOf(d.IntervalUs, d.Classes, d.PeriodUs);
 
     protected override void OnPaint(PaintEventArgs e)
     {
@@ -292,6 +294,7 @@ public sealed class HistogramChart : Control
         int w = Width - PadL - PadR, h = Height - PadT - PadB;
         using var axis = new Pen(Theme.P.ChartGrid);
         g.DrawRectangle(axis, PadL, PadT, Math.Max(1, w), Math.Max(1, h));
+        if (_compareA != null) { PaintCompare(g, w, h); return; }
         int max = _counts.Max();
         if (max == 0 || w < 20 || h < 20) return;
         double logMax = Math.Log10(max + 1);
@@ -317,6 +320,34 @@ public sealed class HistogramChart : Control
         using var dash = new Pen(Color.FromArgb(140, Theme.P.Accent)) { DashStyle = DashStyle.Dash };
         float x1 = PadL + (float)(1.0 / 0.05) * bw;
         g.DrawLine(dash, x1, PadT, x1, PadT + h);
+    }
+
+    private void PaintCompare(Graphics g, int w, int h)
+    {
+        var a = _compareA!;
+        double ta = a.Sum(), tb = _counts.Sum();
+        if (ta == 0 || tb == 0 || w < 20 || h < 20) return;
+        const double Floor = 1e-4; // 0.01 %: log scale from there to 100 %
+        float Bar(double share) => share <= 0 ? 0 : (float)((Math.Log10(Math.Max(share, Floor)) - Math.Log10(Floor)) / -Math.Log10(Floor) * h);
+        float bw = w / (float)(Bins + 1);
+        for (int i = 0; i <= Bins; i++)
+        {
+            double center = (i + 0.5) * 0.05;
+            Color col = i == Bins || center > 1.5 ? Theme.P.Bad : center < 0.5 ? Theme.P.Accent : Theme.P.Good;
+            float hb = Bar(_counts[i] / tb);
+            if (hb > 0) { using var b = new SolidBrush(Color.FromArgb(170, col)); g.FillRectangle(b, PadL + i * bw + 1, PadT + h - hb, Math.Max(1, bw - 2), hb); }
+            float ha = Bar(a[i] / ta);
+            if (ha > 0) { using var p = new Pen(Theme.P.Text, 1.5f); g.DrawRectangle(p, PadL + i * bw + 1, PadT + h - ha, Math.Max(1, bw - 2), ha); }
+        }
+        using var brush = new SolidBrush(Theme.P.Muted);
+        foreach (double t in new[] { 0.0, 0.5, 1.0, 1.5, 2.0, 2.5 })
+            g.DrawString(string.Create(L.Culture, $"{t:0.0}T"), Font, brush, PadL + (float)(t / 0.05) * bw - 8, PadT + h + 4);
+        g.DrawString("≥3T", Font, brush, PadL + Bins * bw - 6, PadT + h + 4);
+        g.DrawString("100%", Font, brush, 2, PadT - 2);
+        g.DrawString(string.Create(L.Culture, $"{Floor * 100:0.##}%"), Font, brush, 2, PadT + h - 12);
+        string legend = L.T("hist.hist.legend");
+        var size = g.MeasureString(legend, Font);
+        g.DrawString(legend, Font, brush, PadL + w - size.Width - 6, PadT + 4);
     }
 }
 
@@ -425,8 +456,8 @@ public sealed class PadView : Control
         var r = new Rectangle(30 + size, 10, size, size);
         DrawStick(g, l, _trail.Select(t => t.L), _rangeL, "L");
         DrawStick(g, r, _trail.Select(t => t.R), _rangeR, "R");
-        DrawTrigger(g, new Rectangle(r.Right + 20, 10, 18, size), _s.LeftTrigger, "LT");
-        DrawTrigger(g, new Rectangle(r.Right + 55, 10, 18, size), _s.RightTrigger, "RT");
+        DrawTrigger(g, new Rectangle(r.Right + 20, 26, 18, size - 16), _s.LeftTrigger, "LT");
+        DrawTrigger(g, new Rectangle(r.Right + 55, 26, 18, size - 16), _s.RightTrigger, "RT");
         using var b = new SolidBrush(Theme.P.Muted);
         string names = GenericButtons
             ? string.Join(" ", Enumerable.Range(0, 16).Where(i => (_s.Buttons & (1 << i)) != 0).Select(i => (i + 1).ToString())) is var n && n.Length > 0 ? n : "—"
@@ -478,6 +509,7 @@ public sealed class PadView : Control
         g.FillRectangle(b, box.Left + 1, box.Bottom - fill, box.Width - 1, fill);
         using var lb = new SolidBrush(Theme.P.Muted);
         g.DrawString(label, Font, lb, box.Left - 2, box.Bottom + 2);
+        g.DrawString(value.ToString(L.Culture), Font, lb, box.Left - 2, box.Top - 14); // the live value, 0–255
     }
 
     private static string ButtonNames(ushort b)

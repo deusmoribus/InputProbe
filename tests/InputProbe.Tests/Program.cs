@@ -838,6 +838,48 @@ public static class Tests
         Assert.True(allBatched.Notes.Any(n => n.Key == "wake.unsettled") && allBatched.NominalHz == 0, "all batched: no rate, no NaN period");
     }
 
+    // ---------- v0.5 ----------
+    public static void Triggers_DeadzonesOnlyWhenTheJumpStandsOut()
+    {
+        byte[] Pull(int from, int to, int step) => Enumerable.Range(0, 1000).Select(i => from + i * step).TakeWhile(v => v <= to).Select(v => (byte)v).ToArray();
+        var smooth = GamepadAnalyzer.TriggerProfile(Pull(1, 255, 2).Append((byte)255));
+        Assert.True(!smooth.StartJump && !smooth.EndJump && !smooth.TooFast, "a smooth trigger has no deadzone");
+        var startDz = GamepadAnalyzer.TriggerProfile(Pull(40, 255, 2).Append((byte)255));
+        Assert.True(startDz.StartJump && startDz.First == 40, "0 → 40 is a start deadzone");
+        var endDz = GamepadAnalyzer.TriggerProfile(Pull(1, 220, 2).Append((byte)255));
+        Assert.True(endDz.EndJump && !endDz.StartJump, "219 → 255 is an end deadzone");
+        var coarse = GamepadAnalyzer.TriggerProfile(Pull(16, 255, 16).Append((byte)255));
+        Assert.True(!coarse.StartJump, "a coarse trigger with 16-unit steps is not a deadzone");
+        Assert.True(GamepadAnalyzer.TriggerProfile(new byte[] { 0, 128, 255 }).TooFast, "three values: pulled too fast to judge");
+    }
+
+    public static void Delivery_HistogramIsStoredAndReadBack()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "inputprobe-test-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var d = DeliveryAnalyzer.Analyze(Steady(1000, 4), F);
+            Assert.True(d.Histogram.Length == DeliveryAnalyzer.HistogramBins + 1 && d.Histogram[20] > 3500, "most intervals in the 1.0T bin");
+            var store = new InputProbe.Core.History.HistoryStore(dir);
+            store.Add(new ExportHeader("InputProbe", "0.5.0", "mouse-delivery", DateTimeOffset.UtcNow, "", "", "", ""), d);
+            var back = new InputProbe.Core.History.HistoryStore(dir).List()[0].Histogram();
+            Assert.True(back != null && back.SequenceEqual(d.Histogram), "the histogram survives History");
+        }
+        finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+    }
+
+    public static void Tracking_CrossJitter_OnlyWhenItFlipsAlmostEveryTime()
+    {
+        int k = 0;
+        var jitter = SensorAnalyzer.MeasureTracking(Swipes(i => (10, ++k % 2 == 0 ? 1 : -1), i => (10, ++k % 2 == 0 ? 1 : -1)), F, 0);
+        Assert.True(jitter.CrossFlipPct > 90 && jitter.Notes.Any(n => n.Key == "track.jitter"), $"alternating cross axis: {jitter.CrossFlipPct:0}%");
+        var rnd = new Random(5);
+        var random = SensorAnalyzer.MeasureTracking(Swipes(i => (10, rnd.Next(4) == 0 ? (rnd.Next(2) == 0 ? 1 : -1) : 0), i => (10, rnd.Next(4) == 0 ? (rnd.Next(2) == 0 ? 1 : -1) : 0)), F, 0);
+        Assert.True(!random.Notes.Any(n => n.Key == "track.jitter"), $"random drift is about half: {random.CrossFlipPct:0}%");
+        var drift = SensorAnalyzer.MeasureTracking(Swipes(i => (10, i % 3 == 0 ? (i < 150 ? 1 : -1) : 0), i => (10, i % 3 == 0 ? 1 : 0)), F, 0);
+        Assert.True(drift.CrossFlipPct < 20 && !drift.Notes.Any(n => n.Key == "track.jitter"), $"a hand drifts one way: {drift.CrossFlipPct:0}%");
+    }
+
     // Note keys built from a prefix must exist in every language.
     public static void Localization_PrefixedNoteKeysExist()
     {

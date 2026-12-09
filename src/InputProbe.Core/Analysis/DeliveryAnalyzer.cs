@@ -40,6 +40,10 @@ public sealed class DeliveryResult
     public double Score { get; init; }
     public List<Note> Notes { get; init; } = new();
 
+    /// <summary>Intervals by length in periods: 60 bins of 0.05 T from 0 to 3 T and one for 3 T and more; batched
+    /// reports left out. Small enough to keep in History, so two saved runs can be compared as histograms.</summary>
+    public int[] Histogram { get; init; } = Array.Empty<int>();
+
     /// <summary>For charts: time since start (s), interval (µs), class. Batched reports have interval 0.</summary>
     public double[] TimeS { get; init; } = Array.Empty<double>();
     public double[] IntervalUs { get; init; } = Array.Empty<double>();
@@ -209,8 +213,24 @@ public static class DeliveryAnalyzer
             BatchedPct = batchedPct, Gaps = gaps, Delayed = delayed, SlowGaps = slowGaps, MissedSlots = missed, DeliveredPct = deliveredPct,
             SlowSharePct = slowShare, LongestGapUs = longest, LongestGapAtS = longestAt,
             Score = status == DeliveryStatus.Invalid ? 0 : score, Notes = notes,
-            TimeS = time, IntervalUs = dt, Classes = cls,
+            TimeS = time, IntervalUs = dt, Classes = cls, Histogram = HistogramOf(dt, cls, T),
         };
+    }
+
+    public const int HistogramBins = 60;
+    public const double HistogramBinWidth = 0.05; // periods
+
+    public static int[] HistogramOf(double[] intervalUs, IntervalClass[] classes, double periodUs)
+    {
+        var c = new int[HistogramBins + 1];
+        if (!(periodUs > 0)) return c;
+        for (int i = 1; i < intervalUs.Length; i++)
+        {
+            if (classes[i] == IntervalClass.Batched) continue;
+            int b = (int)Math.Floor(intervalUs[i] / periodUs / HistogramBinWidth);
+            c[Math.Clamp(b, 0, HistogramBins)]++;
+        }
+        return c;
     }
 
     /// <summary>

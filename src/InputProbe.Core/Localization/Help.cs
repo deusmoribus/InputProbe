@@ -200,6 +200,7 @@ A ruler and two hard stops: e.g. two thick books on the pad. The mouse body shou
 • Straightness — среднее отклонение пути от прямой линии, в % длины прохода. У руки обычно 0,5–2%. У сенсора с angle snapping (искусственным «спрямлением») было бы почти 0.
 • Tracking losses — срывы трекинга: один отчёт посреди быстрого движения вдруг указывает назад. Так бывает, когда сенсор теряет поверхность (грязный сенсор, неподходящий или прозрачный коврик, мышь оторвалась). Должно быть 0. Развороты руки срывами не считаются.
 • Angle snapping — если в двух и более длинных проходах поперечная ось не сдвинулась ни на один отсчёт, программа предупредит: рука так ровно не водит, значит, сенсор или ПО мыши выпрямляет линии.
+• Cross-axis flips — как часто в прямых проходах поперечная ось меняет направление от отчёта к отчёту. Рука уводит в одну сторону, поэтому даже случайный дрейф даёт около половины; от 75% — шум сенсора (высокий DPI, коврик, грязь).
 """,
 """
 ## How to measure
@@ -214,6 +215,7 @@ A ruler and two hard stops: e.g. two thick books on the pad. The mouse body shou
 • Straightness — the average deviation of the path from a straight line, in % of the pass length. A hand is typically 0.5–2%. A sensor with angle snapping (artificial straightening) would be close to 0.
 • Tracking losses — a single report in the middle of a fast movement suddenly points backwards. This happens when the sensor loses the surface (dirty sensor, unsuitable or glass pad, mouse lifted). Should be 0. Turning around is not counted.
 • Angle snapping — if in two or more long swipes the cross axis did not move a single count, you get a warning: a hand is never that straight, so the sensor or the mouse software is straightening lines.
+• Cross-axis flips — how often, in straight swipes, the cross axis changes direction from one report to the next. A hand drifts to one side, so even random drift gives about half; 75% and more is sensor noise (high DPI, the pad, dirt).
 """),
 
         // =====================================================================================================
@@ -274,7 +276,7 @@ A ruler and two hard stops: e.g. two thick books on the pad. The mouse body shou
 3. Rollover: зажмите одновременно как можно больше клавиш — например, всеми пальцами ряд ASDF…JKL и подержите 1–2 секунды. Строка Held now покажет, сколько распознано.
 4. Polling rate: несколько секунд колотите ладонью по группе клавиш сразу, много раз.
 5. Нажмите «Стоп» мышью или дождитесь конца. Если переключиться на другое окно, тест остановится сам.
-6. Схема клавиатуры показывает: синим — зажатые сейчас, зелёным — уже нажатые, жёлтым — с Short presses, красным — с Chatter. Так сразу видно клавишу, которая не срабатывает.
+6. Схема клавиатуры показывает: синим — зажатые сейчас, зелёным — уже нажатые, жёлтым — с Short presses, красным — с Chatter. Так сразу видно клавишу, которая не срабатывает. Наведите курсор на клавишу — появятся её нажатия, удержание, минимальная пауза и дребезг.
 
 ## Что значат показатели
 • Presses — сколько нажатий засчитано.
@@ -293,7 +295,7 @@ A ruler and two hard stops: e.g. two thick books on the pad. The mouse body shou
 3. Rollover: hold down as many keys as you can at once — e.g. the ASDF…JKL row with all fingers — for 1–2 seconds. The Held now line shows how many registered.
 4. Polling rate: mash a group of keys with your palm many times for a few seconds.
 5. Press Stop with the mouse or wait for the end. Switching to another window stops the test by itself.
-6. The keyboard map shows keys held now in blue, already pressed in green, with short presses in yellow and with chatter in red, so a key that does not register stands out.
+6. The keyboard map shows keys held now in blue, already pressed in green, with short presses in yellow and with chatter in red, so a key that does not register stands out. Hover a key to see its presses, hold, shortest gap and chatter.
 
 ## What the numbers mean
 • Presses — how many presses were counted.
@@ -332,6 +334,7 @@ A ruler and two hard stops: e.g. two thick books on the pad. The mouse body shou
 • Outer range — насколько далеко стик доходит до края, % от максимума. 95% и выше — полный ход.
 • Out-of-round — насколько контур хода отличается от круга. До 6% — круглый. Если контур квадратный (в диагоналях около 141%), программа так и скажет: это драйвер растягивает ход до квадрата, а не поломка.
 • Trigger steps — сколько разных значений курок выдал по пути до упора. Чем больше, тем плавнее курок.
+• Мёртвые зоны курков — если при медленном нажатии значение сразу прыгает с 0 на большое число или с числа заметно меньше 255 сразу на 255, программа покажет, какая часть хода теряется. Над шкалами LT/RT — текущее значение 0–255.
 • Triggers — максимальное значение курков из 255. Если не доходит до 255 — курок не выжимается полностью или в ПО стоит мёртвая зона.
 """,
 """
@@ -355,6 +358,7 @@ A ruler and two hard stops: e.g. two thick books on the pad. The mouse body shou
 • Outer range — how far the stick reaches toward the edge, % of maximum. 95% and above is full travel.
 • Out-of-round — how much the travel outline differs from a circle. Up to 6% is round. If the outline is a square (diagonals near 141%), you are told so: the driver stretches the travel to a square; it is not a fault.
 • Trigger steps — how many different values the trigger gave on its way to the end. More means a smoother trigger.
+• Trigger deadzones — if on a slow pull the value jumps from 0 straight to a big number, or from well below 255 straight to 255, you are told how much of the travel is lost. Above the LT/RT bars is the live value, 0–255.
 • Triggers — the highest trigger value out of 255. Below 255 means the trigger does not pull fully or the software sets a deadzone.
 """),
 

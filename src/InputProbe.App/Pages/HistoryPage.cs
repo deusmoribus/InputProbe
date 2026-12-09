@@ -20,6 +20,8 @@ public sealed class HistoryPage : PageBase
     private readonly Label _summary = UiKit.Text("", UiKit.Bold);
     private readonly ListView _table = UiKit.Table(("hist.col.metric", 190), ("hist.col.a", 130), ("hist.col.b", 130), ("hist.col.delta", 110), ("hist.col.verdict", 110));
     private List<RunRecord> _all = new();
+    private readonly Label _histCaption = UiKit.Wrap();
+    private readonly HistogramChart _hist = new() { Height = 170, Dock = DockStyle.Top };
 
     public HistoryPage(AppServices s) : base(s)
     {
@@ -40,7 +42,8 @@ public sealed class HistoryPage : PageBase
         Stack(
             Card(UiKit.Row(_enabled), UiKit.Row(_compare, _report, _delete, _clear, _folder), _help),
             Card(UiKit.Row(_status), _runs),
-            Card(UiKit.Row(_summary), _table));
+            Card(UiKit.Row(_summary), _table, UiKit.Row(_histCaption), _hist));
+        _hist.Visible = _histCaption.Visible = false;
 
         S.HistoryChanged += Reload;
         ApplyLanguage();
@@ -110,6 +113,11 @@ public sealed class HistoryPage : PageBase
         _table.BeginUpdate();
         _table.Items.Clear();
         _summary.Text = "";
+        // Two Delivery runs saved with their histograms (0.5 and later): A as an outline over B.
+        bool overlay = sel.Count == 2 && sel[0].Test == sel[1].Test && sel[0].Histogram() is { } ha && sel[1].Histogram() is { } hb
+            && ha.Length == HistogramChart.Bins + 1 && hb.Length == ha.Length;
+        if (overlay) { _hist.SetCompare(sel[0].Histogram()!, sel[1].Histogram()!); _histCaption.Text = L.T("hist.hist"); }
+        _hist.Visible = _histCaption.Visible = overlay;
         if (sel.Count == 1)
         {
             foreach (var m in sel[0].Metrics)

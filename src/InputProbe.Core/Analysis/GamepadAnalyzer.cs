@@ -41,6 +41,13 @@ public sealed class RangeResult
     public int RightTriggerMax { get; init; }
     public int LeftTriggerSteps { get; init; }
     public int RightTriggerSteps { get; init; }
+    /// <summary>Lowest value above 0 the trigger gave: a big first value is a start deadzone (the first part of the
+    /// pull does nothing, then the value jumps). 0 when it was not pulled.</summary>
+    public int LeftTriggerFirst { get; init; }
+    public int RightTriggerFirst { get; init; }
+    /// <summary>255 minus the highest value below 255: a big jump is an end deadzone (full value before the end).</summary>
+    public int LeftTriggerTopJump { get; init; }
+    public int RightTriggerTopJump { get; init; }
     public List<Note> Notes { get; init; } = new();
 }
 
@@ -110,8 +117,41 @@ public static class GamepadAnalyzer
         {
             notes.Add(lt >= 250 && rt >= 250 ? Note.Of(NoteLevel.Good, "pad.trig.full", lt, rt) : Note.Of(NoteLevel.Warning, "pad.trig.short", lt, rt));
         }
+        var lProfile = TriggerProfile(s.Select(p => p.LeftTrigger));
+        var rProfile = TriggerProfile(s.Select(p => p.RightTrigger));
+        foreach (var (name, pr) in new[] { ("LT", lProfile), ("RT", rProfile) })
+        {
+            if (pr.TooFast) { notes.Add(Note.Of(NoteLevel.Info, "pad.trig.fast", name)); continue; }
+            if (pr.StartJump) notes.Add(Note.Of(NoteLevel.Info, "pad.trig.start", name, pr.First, Math.Round(pr.First / 2.55)));
+            if (pr.EndJump) notes.Add(Note.Of(NoteLevel.Info, "pad.trig.end", name, 255 - pr.TopJump, Math.Round(pr.TopJump / 2.55)));
+        }
         notes.Add(Note.Of(NoteLevel.Info, "pad.provisional"));
-        return new RangeResult { Left = left, Right = right, LeftTriggerMax = lt, RightTriggerMax = rt, LeftTriggerSteps = lSteps, RightTriggerSteps = rSteps, Notes = notes };
+        return new RangeResult
+        {
+            Left = left, Right = right, LeftTriggerMax = lt, RightTriggerMax = rt, LeftTriggerSteps = lSteps, RightTriggerSteps = rSteps,
+            LeftTriggerFirst = lProfile.First, RightTriggerFirst = rProfile.First,
+            LeftTriggerTopJump = lProfile.TopJump, RightTriggerTopJump = rProfile.TopJump, Notes = notes,
+        };
+    }
+
+    /// <summary>
+    /// The values a trigger gave on a slow pull. A deadzone shows as a jump at an end: from 0 straight to a high first
+    /// value, or from a value well short of 255 straight to 255. A jump only counts when it is much bigger than the
+    /// trigger's ordinary step, so a coarse trigger (few steps) is not mistaken for one with a deadzone; a pull too
+    /// fast to have caught the steps (fewer than 16 distinct values) is not judged.
+    /// </summary>
+    public static (int First, int TopJump, bool StartJump, bool EndJump, bool TooFast) TriggerProfile(IEnumerable<byte> values)
+    {
+        var v = values.Select(x => (int)x).Where(x => x > 0).Distinct().OrderBy(x => x).ToList();
+        if (v.Count == 0) return (0, 0, false, false, false);
+        int first = v[0];
+        int top = v[^1] == 255 && v.Count > 1 ? 255 - v[^2] : 0;
+        if (v.Count < 16) return (first, top, false, false, true);
+        var gaps = new List<double>();
+        for (int i = 1; i < v.Count; i++) gaps.Add(v[i] - v[i - 1]);
+        double typical = Stats.Median(gaps);
+        double limit = Math.Max(12, 4 * typical);
+        return (first, top, first > limit, top > limit, false);
     }
 
     public static StickRange RangeStick(IEnumerable<(double X, double Y)> points)

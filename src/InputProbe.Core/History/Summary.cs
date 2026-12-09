@@ -41,6 +41,7 @@ public static class Summary
             new("Peak speed", t.PeakSpeedMs > 0 ? t.PeakSpeedMs : double.NaN, "m/s", Better.None, "0.00"),
             new("Straightness", t.MedianStraightnessPct, "%", Better.None, "0.00"),
             new("Tracking losses", t.Glitches, "", Better.Lower, "0"),
+            new("Cross-axis flips", t.CrossFlipPct, "%", Better.Lower, "0"),
         },
         KeyboardResult k => new()
         {
