@@ -108,6 +108,18 @@ public sealed class MainForm : Form
         };
     }
 
+    /// <summary>Ctrl+1…Ctrl+8 open the pages in menu order, from anywhere in the window.</summary>
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        // Not on the Keyboard page: there Ctrl and digits are keys under test.
+        if ((keyData & Keys.Modifiers) == Keys.Control && _active is not KeyboardPage)
+        {
+            int digit = (keyData & Keys.KeyCode) - Keys.D1;
+            if (digit >= 0 && digit < _pages.Count) { _nav.Selected = digit; return true; }
+        }
+        return base.ProcessCmdKey(ref msg, keyData);
+    }
+
     /// <summary>Set by --selftest: no message boxes, nothing that waits for a person.</summary>
     public static bool SelfTesting { get; set; }
 

@@ -324,7 +324,7 @@ A ruler and two hard stops: e.g. two thick books on the pad. The mouse body shou
 
 ## Как измерять
 1. Подключите геймпад кабелем (для сравнения потом можно беспроводно). Выберите источник — подключённый слот XInput помечен «подключён».
-2. Delivery: нажмите кнопку теста и непрерывно вращайте оба стика полными кругами 10 с. Запись начнётся, когда движение станет непрерывным.
+2. Delivery: нажмите кнопку теста и непрерывно вращайте оба стика полными кругами 10 с. Запись начнётся, когда движение станет непрерывным. «Повторы» и проверка пауз ПК работают так же, как на вкладке Mouse Delivery.
 3. Stick Drift: положите геймпад на стол, нажмите кнопку теста и 10 с ничего не трогайте.
 4. Range & Triggers: нажмите кнопку теста, затем медленно обведите каждый стик по самому краю 2–3 круга и плавно выжмите оба курка до упора. На виде стиков появится оранжевый контур фактического хода.
 5. Buttons: нажмите кнопку теста и 20 с нажимайте все кнопки по очереди, по 10–20 раз каждую, особенно бамперы и L3/R3. Во время любого теста его кнопка становится «Стоп».
@@ -348,7 +348,7 @@ A ruler and two hard stops: e.g. two thick books on the pad. The mouse body shou
 
 ## How to measure
 1. Connect the pad by cable (you can compare wireless afterwards). Pick the source — a connected XInput slot is marked "connected".
-2. Delivery: press the test button and rotate both sticks in full circles continuously for 10 s. Recording starts once the movement is continuous.
+2. Delivery: press the test button and rotate both sticks in full circles continuously for 10 s. Recording starts once the movement is continuous. Repeats and the PC pause check work as on the Mouse Delivery tab.
 3. Stick Drift: put the pad on the table, press the test button and touch nothing for 10 s.
 4. Range & Triggers: press the test button, then slowly circle each stick along its very edge 2–3 times and pull both triggers all the way. An orange outline of the actual travel appears on the stick view.
 5. Buttons: press the test button and for 20 s press every button in turn, 10–20 times each, the bumpers and L3/R3 especially. During any test its button becomes Stop.

@@ -16,7 +16,10 @@ public sealed class GamepadPage : PageBase
     private enum Test { Delivery, Idle, Range, Buttons }
     private sealed record Source(int Slot, IntPtr Hid); // Slot ≥ 0: XInput, else HID handle
 
-    private readonly ComboBox _source = UiKit.Combo(360);
+    private readonly ComboBox _source = UiKit.Combo(360), _repeat = UiKit.Combo(210);
+    private readonly Label _lRepeat = UiKit.Text();
+    private int _recParts = 1;
+    private HostProbe? _probe; // watches the PC itself during a Delivery run
     private readonly Label _lSource = UiKit.Text();
     private readonly Button _bDelivery, _bIdle, _bRange, _bButtons, _save, _report;
     private readonly List<SwitchEvent> _btn = new();
@@ -57,7 +60,7 @@ public sealed class GamepadPage : PageBase
         _report = ReportButton(() => CopyReport(CurrentRun(), _status));
 
         Stack(
-            Card(UiKit.Row(_lSource, _source), UiKit.Row(_bDelivery, _bIdle, _bRange, _bButtons, _save, _report), _howto),
+            Card(UiKit.Row(_lSource, _source, _lRepeat, _repeat), UiKit.Row(_bDelivery, _bIdle, _bRange, _bButtons, _save, _report), _howto),
             Card(UiKit.Row(_status), _pad, UiKit.Row(_headline), _tiles, UiKit.Row(_detail), _notes),
             Card(_chart));
 
@@ -71,6 +74,12 @@ public sealed class GamepadPage : PageBase
     public override void ApplyLanguage()
     {
         _lSource.Text = L.T("gp.source");
+        _lRepeat.Text = L.T("dl.repeat");
+        int keepRepeat = Math.Max(0, _repeat.SelectedIndex);
+        _repeat.Items.Clear();
+        _repeat.Items.Add(new Choice(L.T("dl.repeat.1"), 1));
+        _repeat.Items.Add(new Choice(L.T("dl.repeat.3"), 3));
+        _repeat.SelectedIndex = keepRepeat;
         _save.Text = L.T("ui.save");
         _report.Text = L.T("ui.report");
         _howto.ApplyLanguage();
@@ -113,6 +122,7 @@ public sealed class GamepadPage : PageBase
     public override void OnHidden()
     {
         if (_state != RecState.Idle) { _state = RecState.Idle; _status.Text = L.T("ui.tab.left"); }
+        _probe?.Dispose(); _probe = null;
         S.Poller.Recording = false;
         S.Poller.Precise = false;
         S.Poller.Enabled = false;
@@ -131,7 +141,7 @@ public sealed class GamepadPage : PageBase
         _bIdle.Enabled = idle || _test == Test.Idle;
         _bRange.Enabled = idle || _test == Test.Range;
         _bButtons.Enabled = idle || _test == Test.Buttons;
-        _source.Enabled = idle;
+        _source.Enabled = _repeat.Enabled = idle;
         _save.Enabled = idle && _result != null;
         _report.Enabled = _save.Enabled;
         if (idle && _result == null && !_status.Text.Contains(':')) _status.Text = L.T("ui.ready");
@@ -165,7 +175,11 @@ public sealed class GamepadPage : PageBase
         // Start from the buttons as they are now, so the first press is a change, not the baseline.
         _lastButtons = src.Slot >= 0 ? S.Poller.Latest(src.Slot).Buttons : _hasHidState ? _hidState.Buttons : 0;
         MarkCaptureStart();
-        _recSeconds = test switch { Test.Range => 15, Test.Buttons => 20, _ => 10 };
+        // Delivery can be repeated (one recording three times as long, analysed in three parts) and watches the PC.
+        _recParts = test == Test.Delivery && _repeat.SelectedItem is Choice { Value: int parts } && parts > 1 ? parts : 1;
+        _recSeconds = test switch { Test.Range => 15, Test.Buttons => 20, _ => 10 * _recParts };
+        _probe?.Dispose();
+        _probe = test == Test.Delivery ? new HostProbe() : null;
         _pad.SetRange(null, null);
         if (src.Slot >= 0)
         {
@@ -269,9 +283,12 @@ public sealed class GamepadPage : PageBase
         _resultTest = _test;
         _resultLabel = (_source.SelectedItem as Choice)?.Text ?? "";
         bool xinput = _recSource?.Slot >= 0;
+        var probe = _probe;
+        _probe = null;
+        probe?.Dispose();
         _result = _test switch
         {
-            Test.Delivery => _reports.Count < 3 ? null : DeliveryAnalyzer.Analyze(_reports.ToList(), S.Freq, 0, motionAware: false),
+            Test.Delivery => _reports.Count < 3 ? null : DeliveryOf(_reports.ToList(), probe),
             Test.Idle => GamepadAnalyzer.Idle(_states.ToList()),
             Test.Buttons => SwitchAnalyzer.Analyze(_btn.ToList(), S.Freq, SwitchAnalyzer.DefaultChatterMs, "padbtn"),
             _ => GamepadAnalyzer.Range(_states.ToList()),
@@ -284,6 +301,21 @@ public sealed class GamepadPage : PageBase
         UpdateButtons();
         Render();
         if (_result != null && _result is not DeliveryResult { Status: DeliveryStatus.Invalid }) SaveToHistory(CurrentRun(), _status);
+    }
+
+    /// <summary>Delivery of the run: repeated in parts if asked, then matched against the PC's pauses.</summary>
+    private DeliveryResult DeliveryOf(List<TimedReport> reports, HostProbe? probe)
+    {
+        long first = reports.Min(r => r.Ticks);
+        DeliveryResult d;
+        if (_recParts > 1 && DeliveryRepeat.Analyze(reports, S.Freq, _recParts, 0, motionAware: false) is { } rep) { d = rep.Result; first = rep.FirstTicks; }
+        else d = DeliveryAnalyzer.Analyze(reports, S.Freq, 0, motionAware: false);
+        if (probe is { Available: true } && d.Status != DeliveryStatus.Invalid)
+        {
+            long last = first + (long)(d.DurationS * S.Freq);
+            HostLoad.Apply(d, first, probe.Stalls().Where(s => s.End >= first && s.Start <= last).ToList(), S.Freq);
+        }
+        return d;
     }
 
     private void Render()

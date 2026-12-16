@@ -56,7 +56,7 @@ The value must match the line in `SHA256SUMS.txt` from the same release — GitH
 | **System** | Windows settings that matter for input — pointer acceleration and speed, power plan, USB selective suspend, battery, Game Mode, GPU scheduling, Memory Integrity, timer, refresh rate — with where to change each. View only. **Copy diagnostics** puts it all, with each device's USB path, on the clipboard — names only, no serials. |
 | **Devices** | Every mouse, keyboard and controller with its name, VID:PID, connection type and live report rate, plus a **USB map**: controller → hubs → device. |
 
-Every tab has an expandable step-by-step guide and an explanation of every number. Test and measurement names are in English (as in reviews and forums); explanations follow the interface language.
+Every tab has an expandable step-by-step guide and an explanation of every number. Test and measurement names are in English (as in reviews and forums); explanations follow the interface language. The whole window works from the keyboard — Ctrl+1…Ctrl+8 open the tabs, the menu takes arrows, Home and End — and the custom controls (menu, result tiles, score, charts, keyboard map) have names for screen readers.
 
 Every result can be saved as JSON (Mouse Delivery also as CSV with every interval) or copied as a **Markdown report** for a forum or Discord. The Mouse Delivery chart zooms and has a histogram. Interface in **English, Russian and Chinese (Simplified)**, light and **dark theme**, with a sidebar, result tiles and a score ring.
 

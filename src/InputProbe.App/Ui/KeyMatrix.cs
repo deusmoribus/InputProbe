@@ -82,6 +82,9 @@ public sealed class KeyMatrixView : Control
         _down = down.ToList();
         _stats.Clear();
         if (result != null) foreach (var s in result.Switches) _stats[s.Id] = s;
+        AccessibleRole = AccessibleRole.Graphic;
+        AccessibleName = L.T("a11y.keymap");
+        AccessibleDescription = L.F("a11y.keymap.desc", _stats.Count, _stats.Values.Count(s => s.Chatter > 0), _down.Count);
         Invalidate();
     }
 

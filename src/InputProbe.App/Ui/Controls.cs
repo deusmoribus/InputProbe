@@ -191,6 +191,7 @@ public sealed class Tile : Control
         SetStyle(ControlStyles.ResizeRedraw | ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint, true);
         Size = new Size(168, 64);
         Margin = new Padding(0, 0, 10, 10);
+        AccessibleRole = AccessibleRole.StaticText;
     }
 
     [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
@@ -250,9 +251,10 @@ public sealed class TileGrid : FlowLayoutPanel
             {
                 if (t.Caption == m.Name && t.Value == value && t.ValueColor == c) continue;
                 t.Caption = m.Name; t.Value = value; t.ValueColor = c;
+                t.AccessibleName = m.Name + ": " + value;
                 t.Invalidate();
             }
-            else Controls.Add(new Tile { Caption = m.Name, Value = value, ValueColor = c });
+            else Controls.Add(new Tile { Caption = m.Name, Value = value, ValueColor = c, AccessibleName = m.Name + ": " + value });
         }
         ResumeLayout(true);
     }
@@ -271,7 +273,13 @@ public sealed class ScoreRing : Control
         Margin = new Padding(0, 0, 18, 0);
     }
 
-    public void Set(double? score, string caption = "Delivery score") { _score = score; _caption = caption; Invalidate(); }
+    public void Set(double? score, string caption = "Delivery score")
+    {
+        _score = score; _caption = caption;
+        AccessibleRole = AccessibleRole.Graphic;
+        AccessibleName = caption + ": " + (score is double s ? s.ToString("0.0", L.Culture) + " / 10" : "—");
+        Invalidate();
+    }
 
     protected override void OnPaint(PaintEventArgs e)
     {
@@ -315,15 +323,71 @@ public sealed class NavRail : Control
         Dock = DockStyle.Left;
         Width = 214;
         TabStop = true;
+        AccessibleRole = AccessibleRole.PageTabList;
     }
 
     public void Add(string glyph, Func<string> title) { _items.Add(new Item(glyph, title)); Invalidate(); }
+
+    public int Count => _items.Count;
+    public string TitleAt(int i) => _items[i].Title();
+    public Rectangle RowBounds(int i) => new(8, Top0 + i * RowH, Width - 16, RowH - 4);
+
+    protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
+    protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
+
+    /// <summary>Screen readers see the menu as a tab list with one tab per page, the open one selected.</summary>
+    protected override AccessibleObject CreateAccessibilityInstance() => new RailAccessible(this);
+
+    private sealed class RailAccessible : ControlAccessibleObject
+    {
+        private readonly NavRail _rail;
+        public RailAccessible(NavRail rail) : base(rail) => _rail = rail;
+        public override AccessibleRole Role => AccessibleRole.PageTabList;
+        public override int GetChildCount() => _rail.Count;
+        public override AccessibleObject? GetChild(int index) => index >= 0 && index < _rail.Count ? new TabAccessible(_rail, this, index) : null;
+        public override AccessibleObject? GetFocused() => _rail.Focused ? GetChild(_rail.Selected) : null;
+        public override AccessibleObject? GetSelected() => GetChild(_rail.Selected);
+    }
+
+    private sealed class TabAccessible : AccessibleObject
+    {
+        private readonly NavRail _rail;
+        private readonly AccessibleObject _parent;
+        private readonly int _index;
+        public TabAccessible(NavRail rail, AccessibleObject parent, int index) { _rail = rail; _parent = parent; _index = index; }
+        public override string? Name => _rail.TitleAt(_index);
+        public override AccessibleRole Role => AccessibleRole.PageTab;
+        public override AccessibleObject Parent => _parent;
+        public override Rectangle Bounds => _rail.RectangleToScreen(_rail.RowBounds(_index));
+        public override string DefaultAction => L.T("a11y.open");
+        public override AccessibleStates State
+        {
+            get
+            {
+                var s = AccessibleStates.Selectable | AccessibleStates.Focusable;
+                if (_index == _rail.Selected) s |= AccessibleStates.Selected;
+                if (_index == _rail.Selected && _rail.Focused) s |= AccessibleStates.Focused;
+                return s;
+            }
+        }
+        public override void DoDefaultAction() => _rail.Selected = _index;
+        public override void Select(AccessibleSelection flags) { if ((flags & (AccessibleSelection.TakeSelection | AccessibleSelection.TakeFocus)) != 0) _rail.Selected = _index; }
+    }
 
     [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public int Selected
     {
         get => _selected;
-        set { if (value == _selected || value < 0 || value >= _items.Count) return; _selected = value; Invalidate(); SelectedChanged?.Invoke(value); }
+        set
+        {
+            if (value == _selected || value < 0 || value >= _items.Count) return;
+            _selected = value;
+            Invalidate();
+            SelectedChanged?.Invoke(value);
+            // Tell a screen reader which tab is now selected (and focused, when the menu has focus).
+            AccessibilityNotifyClients(AccessibleEvents.Selection, value);
+            if (Focused) AccessibilityNotifyClients(AccessibleEvents.Focus, value);
+        }
     }
 
     private int IndexAt(int y) => y < Top0 ? -1 : (y - Top0) / RowH is var i && i < _items.Count ? i : -1;
@@ -332,12 +396,14 @@ public sealed class NavRail : Control
     protected override void OnMouseLeave(EventArgs e) { _hover = -1; Invalidate(); base.OnMouseLeave(e); }
     protected override void OnMouseDown(MouseEventArgs e) { int i = IndexAt(e.Y); if (i >= 0) { Focus(); Selected = i; } base.OnMouseDown(e); }
 
-    protected override bool IsInputKey(Keys keyData) => keyData is Keys.Up or Keys.Down || base.IsInputKey(keyData);
+    protected override bool IsInputKey(Keys keyData) => keyData is Keys.Up or Keys.Down or Keys.Home or Keys.End || base.IsInputKey(keyData);
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
         if (e.KeyCode == Keys.Down) Selected = Math.Min(_items.Count - 1, _selected + 1);
         if (e.KeyCode == Keys.Up) Selected = Math.Max(0, _selected - 1);
+        if (e.KeyCode == Keys.Home) Selected = 0;
+        if (e.KeyCode == Keys.End) Selected = _items.Count - 1;
         base.OnKeyDown(e);
     }
 
@@ -368,6 +434,13 @@ public sealed class NavRail : Control
                 TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix);
             TextRenderer.DrawText(g, _items[i].Title(), sel ? UiKit.Bold : UiKit.Base, new Rectangle(row.Left + 50, row.Top, row.Width - 54, row.Height), sel ? p.Text : Shapes.Mix(p.Text, p.Muted, 0.35),
                 TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            if (sel && Focused)
+            {
+                // Keyboard focus is visible: an outline around the selected row.
+                using var focus = new Pen(p.Accent, 1.5f) { DashStyle = DashStyle.Dash };
+                using var fp = Shapes.Rounded(new RectangleF(row.Left + 1, row.Top + 1, row.Width - 2, row.Height - 2), 8);
+                g.DrawPath(focus, fp);
+            }
         }
         using var line = new Pen(p.Border);
         g.DrawLine(line, Width - 1, 0, Width - 1, Height);

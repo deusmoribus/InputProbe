@@ -32,6 +32,10 @@ public sealed class IntervalChart : Control
     {
         _data = data;
         _hover = -1;
+        // A screen reader gets the chart's gist as text.
+        AccessibleRole = AccessibleRole.Chart;
+        AccessibleName = L.T("a11y.chart.intervals");
+        AccessibleDescription = data == null ? "" : L.F("a11y.chart.intervals.desc", data.MedianUs, data.Gaps, data.Delayed, data.LongestGapUs / 1000);
         _x0 = 0;
         _x1 = data == null ? 1 : Math.Max(data.DurationS, 0.001);
         Invalidate(true);
@@ -269,6 +273,8 @@ public sealed class HistogramChart : Control
 
     public void SetData(DeliveryResult? d)
     {
+        AccessibleRole = AccessibleRole.Chart;
+        AccessibleName = L.T("a11y.chart.hist");
         _compareA = null;
         _counts = d == null ? new int[Bins + 1] : Count(d);
         Invalidate();
@@ -278,6 +284,8 @@ public sealed class HistogramChart : Control
     /// run's intervals, so runs of different length compare fairly.</summary>
     public void SetCompare(int[] a, int[] b)
     {
+        AccessibleRole = AccessibleRole.Chart;
+        AccessibleName = L.T("a11y.chart.hist") + " — A / B";
         _compareA = a.Length == Bins + 1 ? a : null;
         _counts = b.Length == Bins + 1 ? b : new int[Bins + 1];
         Invalidate();
