@@ -30,7 +30,9 @@ public static class DeliveryRepeat
         median.R.RepeatScores = scores;
         double spread = scores.Max() - scores.Min();
         median.R.Notes.Insert(0, Note.Of(spread <= 0.5 ? NoteLevel.Good : NoteLevel.Warning, spread <= 0.5 ? "delivery.repeat.steady" : "delivery.repeat.varies",
-            string.Join(" · ", scores.Select(s => s.ToString("0.0", Localization.L.Culture))), Math.Round(spread, 1), done.Count));
+            // Invariant, not the interface or Windows format: the text is stored in the result and travels with saved
+            // files, where a decimal comma would show the PC's locale.
+            string.Join(" · ", scores.Select(s => s.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture))), Math.Round(spread, 1), done.Count));
         return (median.R, median.First);
     }
 }

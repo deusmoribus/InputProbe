@@ -204,7 +204,7 @@ A ruler and two hard stops: e.g. two thick books on the pad. The mouse body shou
 • Straightness — среднее отклонение пути от прямой линии, в % длины прохода. У руки обычно 0,5–2%. У сенсора с angle snapping (искусственным «спрямлением») было бы почти 0.
 • Tracking losses — срывы трекинга: один отчёт посреди быстрого движения вдруг указывает назад. Так бывает, когда сенсор теряет поверхность (грязный сенсор, неподходящий или прозрачный коврик, мышь оторвалась). Должно быть 0. Развороты руки срывами не считаются.
 • Angle snapping — если в двух и более длинных проходах поперечная ось не сдвинулась ни на один отсчёт, программа предупредит: рука так ровно не водит, значит, сенсор или ПО мыши выпрямляет линии.
-• Cross-axis flips — как часто в прямых проходах поперечная ось меняет направление от отчёта к отчёту. Рука уводит в одну сторону, поэтому даже случайный дрейф даёт около половины; от 75% — шум сенсора (высокий DPI, коврик, грязь).
+• Cross-axis flips — как часто в прямых проходах поперечная ось меняет направление от отчёта к отчёту. Рука уводит в одну сторону, поэтому обычно это доли процента; от 40% — шум сенсора (высокий DPI, коврик, грязь).
 """,
 """
 ## How to measure
@@ -219,7 +219,7 @@ A ruler and two hard stops: e.g. two thick books on the pad. The mouse body shou
 • Straightness — the average deviation of the path from a straight line, in % of the pass length. A hand is typically 0.5–2%. A sensor with angle snapping (artificial straightening) would be close to 0.
 • Tracking losses — a single report in the middle of a fast movement suddenly points backwards. This happens when the sensor loses the surface (dirty sensor, unsuitable or glass pad, mouse lifted). Should be 0. Turning around is not counted.
 • Angle snapping — if in two or more long swipes the cross axis did not move a single count, you get a warning: a hand is never that straight, so the sensor or the mouse software is straightening lines.
-• Cross-axis flips — how often, in straight swipes, the cross axis changes direction from one report to the next. A hand drifts to one side, so even random drift gives about half; 75% and more is sensor noise (high DPI, the pad, dirt).
+• Cross-axis flips — how often, in straight swipes, the cross axis changes direction from one report to the next. A hand drifts to one side, so it is usually a fraction of a percent; 40% and more is sensor noise (high DPI, the pad, dirt).
 """),
 
         // =====================================================================================================

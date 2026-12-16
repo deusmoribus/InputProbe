@@ -887,7 +887,7 @@ public static class Tests
         Assert.True(jitter.CrossFlipPct > 90 && jitter.Notes.Any(n => n.Key == "track.jitter"), $"alternating cross axis: {jitter.CrossFlipPct:0}%");
         var rnd = new Random(5);
         var random = SensorAnalyzer.MeasureTracking(Swipes(i => (10, rnd.Next(4) == 0 ? (rnd.Next(2) == 0 ? 1 : -1) : 0), i => (10, rnd.Next(4) == 0 ? (rnd.Next(2) == 0 ? 1 : -1) : 0)), F, 0);
-        Assert.True(!random.Notes.Any(n => n.Key == "track.jitter"), $"random drift is about half: {random.CrossFlipPct:0}%");
+        Assert.True(random.Notes.Any(n => n.Key == "track.jitter"), $"cross-axis steps in random directions are noise, not a hand: {random.CrossFlipPct:0}%");
         var drift = SensorAnalyzer.MeasureTracking(Swipes(i => (10, i % 3 == 0 ? (i < 150 ? 1 : -1) : 0), i => (10, i % 3 == 0 ? 1 : 0)), F, 0);
         Assert.True(drift.CrossFlipPct < 20 && !drift.Notes.Any(n => n.Key == "track.jitter"), $"a hand drifts one way: {drift.CrossFlipPct:0}%");
     }
@@ -986,6 +986,14 @@ public static class Tests
         var s = rep!.Value.Result.RepeatScores;
         Assert.True(rep.Value.Result.Score == s.OrderBy(x => x).ElementAt(1), "the median part is shown");
         Assert.True(rep.Value.Result.Notes[0].Key == "delivery.repeat.varies", "spread " + (s.Max() - s.Min()));
+        var lang = L.Current;
+        try
+        {
+            L.Current = Lang.Ru; // a decimal comma here must not end up in the stored text
+            var again = DeliveryRepeat.Analyze(t.Select(us => new TimedReport(Us(us), false, 10)).ToList(), F, 3)!.Value.Result;
+            Assert.True(!((string)again.Notes[0].Args[0]).Contains(','), "scores stored without the locale: " + again.Notes[0].Args[0]);
+        }
+        finally { L.Current = lang; }
         Assert.True(DeliveryRepeat.Analyze(Steady(1000, 3), F, 3) == null, "1 s parts are too short: no repeat");
     }
 

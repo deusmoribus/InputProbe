@@ -363,7 +363,9 @@ public static class SensorAnalyzer
 
     public const double MinSnapCounts = 2000;
     public const int MinCrossSteps = 100;
-    public const double JitterFlipPct = 75;
+    /// <summary>A real hand flipped the cross axis in 0.2 % of 2338 steps (straight swipes, LAMZU 1K, 2858 DPI);
+    /// noise that flips back and forth goes towards 100 %. 40 % keeps a wide margin on both sides.</summary>
+    public const double JitterFlipPct = 40;
 
     /// <summary>Over straight swipes (within 15° of an axis, ≥1000 counts, straightness under 1.5 %): the share of
     /// consecutive non-zero cross-axis reports whose sign differs, and how many such reports there were.</summary>
